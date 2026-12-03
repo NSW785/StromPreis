@@ -26,17 +26,52 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Day-Ahead-Preise DE-LU von Energy-Charts holen
+      # Hauptquelle SMARD (Bundesnetzagentur), Rückfall Energy-Charts.
+      # Beide werden abgefragt; SMARD gewinnt, außer Energy-Charts reicht weiter in die Zukunft.
+      - name: Day-Ahead-Preise DE-LU holen (SMARD, Rückfall Energy-Charts)
         run: |
           TODAY=$(TZ=Europe/Berlin date +%F)
           START=$(date -d "$TODAY -1 day" +%F)
           END=$(date -d "$TODAY +2 day" +%F)
+          FROM=$(TZ=Europe/Berlin date -d "$START 00:00" +%s)
+          TO=$(TZ=Europe/Berlin date -d "$END 00:00" +%s)
+          AT=$(date -u +%FT%TZ)
+
+          # SMARD: Filter 4169 = Großhandelspreis DE/LU, Wochendateien ab Montag 0 Uhr.
+          # Die letzten zwei Wochen abdecken, damit es auch am Wochenwechsel passt.
+          SMARD=https://www.smard.de/app/chart_data/4169/DE-LU
+          if curl -fsS --retry 3 --max-time 60 "$SMARD/index_quarterhour.json" -o idx.json; then
+            for T in $(jq -r '.timestamps[-2:][]' idx.json); do
+              curl -fsS --retry 3 --max-time 60 "$SMARD/4169_DE-LU_quarterhour_$T.json" -o "smard_$T.json" || true
+            done
+            jq -s --argjson from "$FROM" --argjson to "$TO" --arg at "$AT" '
+              [ .[].series[] | select(.[1] != null) | [(.[0] / 1000 | floor), .[1]]
+                | select(.[0] >= $from and .[0] < $to) ] | unique_by(.[0])
+              | select(length > 0)
+              | { unix_seconds: map(.[0]), price: map(.[1]), unit: "EUR / MWh",
+                  license_info: "Bundesnetzagentur | SMARD.de, CC BY 4.0",
+                  source: "SMARD", fetched: $at }' smard_*.json > smard.json 2>/dev/null || true
+            rm -f idx.json smard_*.json
+          fi
+
           curl -fsS --retry 3 --max-time 60 \
-            "https://api.energy-charts.info/price?bzn=DE-LU&start=$START&end=$END" -o raw.json
-          jq -e '(.price | length) > 0' raw.json > /dev/null
-          jq --arg at "$(date -u +%FT%TZ)" \
-            '{unix_seconds, price, unit, license_info, fetched: $at}' raw.json > new.json
-          rm raw.json
+            "https://api.energy-charts.info/price?bzn=DE-LU&start=$START&end=$END" -o raw.json \
+            && jq --arg at "$AT" 'select((.price | length) > 0)
+                 | {unix_seconds, price, unit, license_info, source: "Energy-Charts", fetched: $at}' raw.json > ec.json \
+            || true
+          rm -f raw.json
+
+          for F in smard.json ec.json; do [ -s "$F" ] || rm -f "$F"; done
+          LAST() { jq '.unix_seconds[-1]' "$1"; }
+          if [ -f smard.json ] && { [ ! -f ec.json ] || [ "$(LAST smard.json)" -ge "$(LAST ec.json)" ]; }; then
+            mv smard.json new.json
+          elif [ -f ec.json ]; then
+            mv ec.json new.json
+          else
+            echo "Weder SMARD noch Energy-Charts lieferten Preise."; exit 1
+          fi
+          rm -f smard.json ec.json
+          echo "Quelle: $(jq -r .source new.json), $(jq '.unix_seconds | length' new.json) Werte"
 
       - name: Nur bei geänderten Preisen committen
         run: |
