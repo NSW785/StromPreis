@@ -32,6 +32,9 @@
   .dot{width:8px;height:8px;border-radius:50%;background:var(--low);flex:none}
   .dot.warn{background:var(--mid)} .dot.err{background:var(--high)}
   .dot.live{animation:pulse 2s infinite}
+  .alert{font-size:13px;line-height:1.5;margin:-6px 0 16px;padding:10px 12px;border-radius:8px;
+    border:1px solid var(--high);background:color-mix(in srgb, var(--high) 10%, transparent)}
+  .alert a{color:inherit}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
   .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
   .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
@@ -99,6 +102,7 @@
   </header>
 
   <div class="status"><span class="dot" id="dot"></span><span id="statusText">Lade Daten …</span></div>
+  <div class="alert" id="wfAlert" role="alert" hidden></div>
 
   <section class="kpis" id="kpis"></section>
 
@@ -160,7 +164,6 @@
 (() => {
   "use strict";
   const TZ = "Europe/Berlin";
-  const SNAPSHOT = {"unix_seconds":[1794610800,1794611700,1794612600,1794613500,1794614400,1794615300,1794616200,1794617100,1794618000,1794618900,1794619800,1794620700,1794621600,1794622500,1794623400,1794624300,1794625200,1794626100,1794627000,1794627900,1794628800,1794629700,1794630600,1794631500,1794632400,1794633300,1794634200,1794635100,1794636000,1794636900,1794637800,1794638700,1794639600,1794640500,1794641400,1794642300,1794643200,1794644100,1794645000,1794645900,1794646800,1794647700,1794648600,1794649500,1794650400,1794651300,1794652200,1794653100,1794654000,1794654900,1794655800,1794656700,1794657600,1794658500,1794659400,1794660300,1794661200,1794662100,1794663000,1794663900,1794664800,1794665700,1794666600,1794667500,1794668400,1794669300,1794670200,1794671100,1794672000,1794672900,1794673800,1794674700,1794675600,1794676500,1794677400,1794678300,1794679200,1794680100,1794681000,1794681900,1794682800,1794683700,1794684600,1794685500,1794686400,1794687300,1794688200,1794689100,1794690000,1794690900,1794691800,1794692700,1794693600,1794694500,1794695400,1794696300,1794697200,1794698100,1794699000,1794699900,1794700800,1794701700,1794702600,1794703500,1794704400,1794705300,1794706200,1794707100,1794708000,1794708900,1794709800,1794710700,1794711600,1794712500,1794713400,1794714300,1794715200,1794716100,1794717000,1794717900,1794718800,1794719700,1794720600,1794721500,1794722400,1794723300,1794724200,1794725100,1794726000,1794726900,1794727800,1794728700,1794729600,1794730500,1794731400,1794732300,1794733200,1794734100,1794735000,1794735900,1794736800,1794737700,1794738600,1794739500,1794740400,1794741300,1794742200,1794743100,1794744000,1794744900,1794745800,1794746700,1794747600,1794748500,1794749400,1794750300,1794751200,1794752100,1794753000,1794753900,1794754800,1794755700,1794756600,1794757500,1794758400,1794759300,1794760200,1794761100,1794762000,1794762900,1794763800,1794764700,1794765600,1794766500,1794767400,1794768300,1794769200,1794770100,1794771000,1794771900,1794772800,1794773700,1794774600,1794775500,1794776400,1794777300,1794778200,1794779100,1794780000,1794780900,1794781800,1794782700],"price":[202.01,190.52,186.37,186.67,190.14,187.74,184.58,183.3,182.3,181.58,178.86,177.74,183.21,182.08,181.49,179.46,177.6,177.07,180.11,180.24,177.8,179.69,179.12,182.46,179.74,190.37,199.06,205.12,218.48,224.54,229.94,224.58,240.11,223.8,216.65,199.72,193.19,187.33,176.27,166.26,168.46,160.73,161.32,164.84,150.01,146.45,147.08,148.45,146.65,144.93,145.0,148.52,152.68,154.44,160.39,159.3,162.21,178.73,199.09,218.3,188.51,204.01,224.7,238.53,231.98,242.95,249.18,253.15,255.21,266.38,267.45,264.44,265.02,259.99,253.96,246.14,247.38,249.92,245.11,234.45,219.11,202.48,203.41,205.8,202.47,207.71,202.56,196.81,210.44,198.47,205.95,196.29,198.98,192.05,184.95,180.25,175.62,169.81,168.11,153.38,175.06,161.45,157.83,153.04,158.25,151.54,148.93,140.07,140.71,134.95,129.16,128.63,133.23,132.45,131.88,130.05,136.82,133.32,131.57,125.91,126.66,128.05,128.31,130.57,134.88,135.08,133.45,130.62,135.68,123.23,117.85,110.94,106.48,102.89,102.9,102.97,108.32,103.86,102.74,100.0,101.52,100.01,100.02,99.27,97.85,98.98,98.01,104.34,108.97,111.67,113.08,121.73,133.89,149.1,157.54,163.49,168.33,168.59,176.3,178.46,174.39,175.06,174.53,172.99,179.75,179.32,177.21,176.21,167.83,167.6,164.66,166.6,168.46,166.38,162.45,161.06,155.69,156.17,157.51,150.22,154.83,149.54,143.51,138.71,154.99,145.88,141.97,133.0,130.83,120.77,118.56,105.76],"fetched":"2026-11-14T21:23:00Z"};
   const state = { zone: "DE-LU", unit: "ct", mode: "end", netz: "std", day: 0, raw: [], points: [], source: "", fetchedAt: null, error: null, step: 900 };
   // Preisbestandteile 2026, netto ct/kWh (Haushalt, < 1 GWh/a)
   const PARTS_DEFAULT = [
@@ -248,14 +251,9 @@
         res = { pts, source: "Energy-Charts", dataAt: j.fetched ? Date.parse(j.fetched) : null };
       } catch (e) { errs.push(e.message); }
     }
-    if (!res) try { res = await fetchEnergyCharts(state.zone, d0, d3); } catch (e) { errs.push(e.message); }
+    if (!res) try { res = await fetchEnergyCharts(state.zone, d0, d3); if (errs.length) res.stale = "prices.json veraltet oder nicht erreichbar"; } catch (e) { errs.push(e.message); }
     if (!res) {
-      try { res = await fetchAwattar(state.zone, Date.parse(d0 + "T00:00:00Z"), Date.parse(d3 + "T00:00:00Z")); } catch (e) { errs.push(e.message); }
-    }
-    if (!res && SNAPSHOT) {
-      const pts = []; for (let i = 0; i < SNAPSHOT.unix_seconds.length; i++) pts.push({ t: SNAPSHOT.unix_seconds[i] * 1000, p: SNAPSHOT.price[i] });
-      if (state.zone === "DE-LU" && pts.some(x => berlin(x.t).date === today)) { res = { pts, source: "Energy-Charts", snapshot: true }; }
-      else errs.push("eingebettete Daten gibt es nur für DE-LU und nur für den Abruftag");
+      try { res = await fetchAwattar(state.zone, Date.parse(d0 + "T00:00:00Z"), Date.parse(d3 + "T00:00:00Z")); if (state.zone === "DE-LU") res.stale = "prices.json veraltet oder nicht erreichbar"; } catch (e) { errs.push(e.message); }
     }
     if (!res) { state.error = errs.join(" · "); setStatus("Laden fehlgeschlagen: " + state.error, "err", false); render(); scheduleNext(); return; }
 
@@ -270,7 +268,7 @@
       .filter(x => x.d === today || x.d === tomorrow)
       .map(x => ({ ...x, spot: x.p }));
     applyMode();
-    state.dataAt = res.dataAt || null; state.source = res.source; state.snapshot = !!res.snapshot; state.fetchedAt = res.snapshot ? Date.parse(SNAPSHOT.fetched) : Date.now(); state.error = null;
+    state.dataAt = res.dataAt || null; state.source = res.source; state.stale = res.stale || null; state.fetchedAt = Date.now(); state.error = null;
     render(); scheduleNext();
   }
 
@@ -315,8 +313,7 @@
     const t = new Date(state.fetchedAt).toLocaleTimeString("de-DE", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
     const mins = Math.max(0, Math.round((state.nextAt - Date.now()) / 60000));
     const res = state.step <= 15 * 60e3 ? "15-Minuten-Auflösung" : "Stundenauflösung";
-    if (state.snapshot) { setStatus(`Gespeicherter Stand vom ${new Date(state.fetchedAt).toLocaleString("de-DE", { timeZone: TZ, day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })} Uhr · Quelle ${state.source} (${res}) · Live-Abruf auf dieser Seite nicht möglich`, "warn", false); return; }
-    setStatus(`Live · ${clock.format(new Date())} · Quelle ${state.source} (${res})${state.dataAt ? ` · Datenstand ${new Date(state.dataAt).toLocaleTimeString("de-DE", { timeZone: TZ, hour: "2-digit", minute: "2-digit" })} Uhr` : ""} · geladen ${t} Uhr · nächste Abfrage in ${mins} min`, "", true);
+    setStatus(`Live · ${clock.format(new Date())} · Quelle ${state.source} (${res})${state.dataAt ? ` · Datenstand ${new Date(state.dataAt).toLocaleTimeString("de-DE", { timeZone: TZ, hour: "2-digit", minute: "2-digit" })} Uhr` : ""} · geladen ${t} Uhr · nächste Abfrage in ${mins} min${state.stale ? ` · Hinweis: ${state.stale}, Werte direkt abgerufen` : ""}`, state.stale ? "warn" : "", true);
   }
 
   function kpi(label, val, note, hero) {
@@ -543,6 +540,27 @@
     b.addEventListener("click", () => { state.unit = b.dataset.unit; savePrefs(); for (const x of $("unitSeg").children) x.classList.toggle("on", x === b); render(); });
   }
   for (const b of $("daySeg").querySelectorAll("button")) b.addEventListener("click", () => { state.day = +b.dataset.day; scrollPending = true; for (const x of $("daySeg").children) x.classList.toggle("on", x === b); render(); });
+  // ---------- Überwachung des Aktualisierungs-Workflows ----------
+  const REPO = "NSW785/StromPreis", WF_FAILS = 3, WF_MAX_AGE_H = 24;
+  async function checkWorkflow() {
+    const box = $("wfAlert");
+    try {
+      const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/prices.yml/runs?status=completed&per_page=10`, { cache: "no-store" });
+      if (!r.ok) return; // z. B. Rate-Limit: dann lieber still
+      const runs = (await r.json()).workflow_runs || [];
+      let fails = 0; for (const x of runs) { if (x.conclusion === "success") break; if (x.conclusion === "failure" || x.conclusion === "timed_out") fails++; }
+      const last = runs[0] ? Date.parse(runs[0].updated_at) : null, ageH = last ? (Date.now() - last) / 3600e3 : null;
+      const msgs = [];
+      if (fails >= WF_FAILS) msgs.push(`Die automatische Preisaktualisierung ist ${fails}-mal hintereinander gescheitert.`);
+      if (ageH != null && ageH > WF_MAX_AGE_H) msgs.push(`Die automatische Preisaktualisierung lief seit ${Math.round(ageH)} Stunden nicht mehr.`);
+      if (!msgs.length) { box.hidden = true; return; }
+      box.replaceChildren(document.createTextNode(msgs.join(" ") + " Die Seite versucht, die Preise direkt abzurufen. "));
+      const a = document.createElement("a"); a.href = `https://github.com/${REPO}/actions/workflows/prices.yml`; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Workflow-Läufe ansehen";
+      box.append(a); box.hidden = false;
+    } catch (e) { /* GitHub nicht erreichbar: keine Aussage möglich */ }
+  }
+  checkWorkflow(); setInterval(checkWorkflow, 30 * 60e3);
+
   $("refresh").addEventListener("click", load);
   let lastDay = todayStr(), rt;
   window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 120); });
