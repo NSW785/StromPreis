@@ -2,7 +2,10 @@ name: Strompreise aktualisieren
 
 on:
   schedule:
-    - cron: "7,37 * * * *"   # alle 30 Minuten (UTC)
+    # Zeiten in UTC. GitHub führt geplante Läufe oft verspätet oder gar nicht aus,
+    # daher dicht im Auktionsfenster und sonst nur zur Absicherung.
+    - cron: "3,18,33,48 11-13 * * *"   # alle 15 min, 12–15 Uhr MEZ bzw. 13–16 Uhr MESZ
+    - cron: "41 */3 * * *"             # sonst alle 3 Stunden
   workflow_dispatch:
   push:
     branches: [main]
