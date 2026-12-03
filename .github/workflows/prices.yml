@@ -10,6 +10,8 @@ on:
 
 permissions:
   contents: write
+  issues: write
+  actions: read
 
 concurrency:
   group: prices
@@ -45,3 +47,45 @@ jobs:
           git add prices.json
           git commit -m "Strompreise aktualisiert ($(TZ=Europe/Berlin date '+%d.%m.%Y %H:%M'))"
           git push
+
+      # Ab 3 gescheiterten Läufen in Folge ein Issue öffnen (GitHub benachrichtigt per Mail),
+      # beim nächsten erfolgreichen Lauf wieder schließen.
+      - name: Meldung bei wiederholtem Scheitern
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCHWELLE: 3
+        run: |
+          # Abgeschlossene Läufe vor diesem; dieser zählt als weiterer Fehlschlag.
+          VORHER=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/prices.yml/runs?status=completed&per_page=20" \
+            --jq '[.workflow_runs[] | select(.id != ${{ github.run_id }}) | .conclusion | select(. != "cancelled" and . != "skipped")]
+                  | (map(. == "success") | index(true)) // length')
+          FEHL=$((VORHER + 1))
+          echo "Gescheiterte Läufe in Folge: $FEHL"
+          [ "$FEHL" -ge "$SCHWELLE" ] || exit 0
+          TITEL="Preisaktualisierung scheitert wiederholt"
+          OFFEN=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq "[.[] | select(.title == \"$TITEL\")][0].number // empty")
+          LINK="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -n "$OFFEN" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$OFFEN/comments" -f body="Weiterhin gescheitert ($FEHL Läufe in Folge): $LINK" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$TITEL" \
+              -f body="Der Workflow \"Strompreise aktualisieren\" ist $FEHL-mal hintereinander gescheitert. Das Dashboard ruft die Preise solange direkt ab, prices.json wird aber nicht mehr aktualisiert.
+
+          Letzter Lauf: $LINK
+
+          Dieses Issue schließt sich beim nächsten erfolgreichen Lauf von selbst." > /dev/null
+          fi
+
+      - name: Meldung schließen, wenn es wieder läuft
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITEL="Preisaktualisierung scheitert wiederholt"
+          for N in $(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+              --jq ".[] | select(.title == \"$TITEL\") | .number"); do
+            gh api "repos/$GITHUB_REPOSITORY/issues/$N/comments" -f body="Läuft wieder: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$N" -f state=closed > /dev/null
+          done
