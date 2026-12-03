@@ -247,6 +247,17 @@
         if (!pts.some(x => berlin(x.t).date === today)) throw new Error("prices.json enthält keine Werte für heute");
         res = { pts, source: "Energy-Charts", dataAt: j.fetched ? Date.parse(j.fetched) : null };
       } catch (e) { errs.push(e.message); }
+      // prices.json hat heute, aber (noch) nicht morgen: ab 13 Uhr direkt nachladen,
+      // weil der Workflow oft erst Stunden nach der Auktion läuft.
+      const nowB = berlin(Date.now());
+      if (res && nowB.h >= 13 && !res.pts.some(x => berlin(x.t).date === tomorrow)) {
+        for (const get of [() => fetchEnergyCharts(state.zone, d0, d3), () => fetchAwattar(state.zone, Date.parse(d0 + "T00:00:00Z"), Date.parse(d3 + "T00:00:00Z"))]) {
+          try {
+            const live = await get();
+            if (live.pts.some(x => berlin(x.t).date === tomorrow)) { res = live; break; }
+          } catch (e) { /* prices.json bleibt gültig */ }
+        }
+      }
     }
     if (!res) try { res = await fetchEnergyCharts(state.zone, d0, d3); } catch (e) { errs.push(e.message); }
     if (!res) {
