@@ -152,23 +152,46 @@
   "use strict";
   const TZ = "Europe/Berlin";
   const state = { unit: "ct", mode: "end", netz: "std", day: 0, raw: [], points: [], source: "", fetchedAt: null, error: null, step: 900 };
-  // Preisbestandteile 2026, netto ct/kWh (Haushalt, < 1 GWh/a)
-  const PARTS_DEFAULT = [
-    { k: "ka", label: "Konzessionsabgabe (Tarifkunde, Gemeinde bis 25.000 Einw.)", v: 1.32, note: "Preisblatt 4 (Sondervertrag 0,11; Schwachlast 0,61)" },
-    { k: "stromsteuer", label: "Stromsteuer", v: 2.05, note: "Regelsatz" },
-    { k: "nev19", label: "Aufschlag für besondere Netznutzung (§ 19 StromNEV)", v: 1.559, note: "2026" },
-    { k: "offshore", label: "Offshore-Netzumlage", v: 0.941, note: "2026" },
-    { k: "kwkg", label: "KWKG-Umlage", v: 0.446, note: "2026" },
-    { k: "lieferant", label: "Aufschlag Stromlieferant (optional)", v: 0, note: "laut deinem Tarif" },
+  // Abgaben, Steuern und Umlagen pro Jahr, netto ct/kWh (Haushalt, < 1 GWh/a). u = unsicher (Begründung)
+  const PART_LABELS = [
+    { k: "ka", label: "Konzessionsabgabe (Tarifkunde, Gemeinde bis 25.000 Einw.)" },
+    { k: "stromsteuer", label: "Stromsteuer" },
+    { k: "nev19", label: "Aufschlag für besondere Netznutzung (§ 19 StromNEV)" },
+    { k: "offshore", label: "Offshore-Netzumlage" },
+    { k: "kwkg", label: "KWKG-Umlage" },
   ];
+  const ABGABEN = {
+    2026: {
+      ka: { v: 1.32, note: "Preisblatt 4 (Sondervertrag 0,11; Schwachlast 0,61)" },
+      stromsteuer: { v: 2.05, note: "Regelsatz" },
+      nev19: { v: 1.559, note: "Kategorie A′, ÜNB-Veröffentlichung 2026" },
+      offshore: { v: 0.941, note: "ÜNB-Veröffentlichung 2026" },
+      kwkg: { v: 0.446, note: "ÜNB-Veröffentlichung 2026" },
+    },
+    2027: {
+      ka: { v: 1.32, note: "Höchstbetrag KAV, unverändert", u: "Preisblatt 2027 des Netzbetreibers noch nicht geprüft" },
+      stromsteuer: { v: 0.1, note: "gesenkt auf EU-Mindestsatz (1 €/MWh), nur 2027", u: "Bundestag 27.11.2026 beschlossen, Bundesrat steht noch aus" },
+      nev19: { v: 2.027, note: "Kategorie A′, ÜNB-Veröffentlichung 26.10.2026", u: "unter Vorbehalt des Bundeszuschusses zu den Übertragungsnetzentgelten" },
+      offshore: { v: 1.143, note: "ÜNB-Veröffentlichung 26.10.2026" },
+      kwkg: { v: 0.451, note: "ÜNB-Veröffentlichung 26.10.2026" },
+    },
+  };
+  const abgYear = (y) => ABGABEN[y] || ABGABEN[Math.max(...Object.keys(ABGABEN).map(Number).filter(k => k <= y))] || ABGABEN[2026];
+  const LIEFERANT_DEFAULT = 0;
   const VAT_DEFAULT = 19;
-  let parts = PARTS_DEFAULT.map(x => ({ ...x })), vat = VAT_DEFAULT;
+  // ovr: vom Nutzer geänderte Werte (gelten für alle Jahre); sonst Jahreswert aus ABGABEN
+  let ovr = {}, lieferant = LIEFERANT_DEFAULT, vat = VAT_DEFAULT;
   try {
     const s = JSON.parse(localStorage.getItem("dapPrefs") || "{}");
     if (s.unit) state.unit = s.unit; if (s.mode) state.mode = s.mode; if (s.netz) state.netz = s.netz;
-    if (s.parts) for (const x of parts) if (typeof s.parts[x.k] === "number") x.v = s.parts[x.k];
+    if (s.ovr) { for (const x of PART_LABELS) if (typeof s.ovr[x.k] === "number") ovr[x.k] = s.ovr[x.k]; }
+    else if (s.parts) for (const x of PART_LABELS) { // altes Format: nur echte Abweichungen von 2026 übernehmen
+      const v = s.parts[x.k]; if (typeof v === "number" && Math.abs(v - ABGABEN[2026][x.k].v) > 1e-9) ovr[x.k] = v;
+    }
+    if (typeof s.lieferant === "number") lieferant = s.lieferant; else if (s.parts && typeof s.parts.lieferant === "number") lieferant = s.parts.lieferant;
     if (typeof s.vat === "number") vat = s.vat;
   } catch (e) {}
+  const partVal = (k, y) => typeof ovr[k] === "number" ? ovr[k] : abgYear(y)[k].v;
   // Netzentgelt Arbeitspreis netto ct/kWh, Preisblätter Stadtwerke Neustadt a. d. Aisch (2027 vorläufig)
   const NETZ = {
     2026: { st: 12.92, ht: 16.46, nt: 5.17, src: "Preisblatt 2026" },
@@ -178,8 +201,9 @@
   // Modul 3: HT 09–13 & 16–19, NT 00–06 & 23–24, sonst ST
   function netzStufe(h) { return (h >= 9 && h < 13) || (h >= 16 && h < 19) ? "ht" : (h < 6 || h >= 23) ? "nt" : "st"; }
   function netzCt(t) { const b = berlin(t), y = netzYear(b.date); return state.netz === "m3" ? y[netzStufe(b.h)] : y.st; }
-  const addCt = () => parts.reduce((a, x) => a + (+x.v || 0), 0);
-  const priceOf = (spot, t) => state.mode === "end" ? (spot / 10 + netzCt(t) + addCt()) * (1 + vat / 100) * 10 : spot; // €/MWh
+  const yearOf = (t) => +berlin(t).date.slice(0, 4);
+  const addCt = (t) => { const y = yearOf(t); return PART_LABELS.reduce((a, x) => a + (+partVal(x.k, y) || 0), 0) + (+lieferant || 0); };
+  const priceOf = (spot, t) => state.mode === "end" ? (spot / 10 + netzCt(t) + addCt(t)) * (1 + vat / 100) * 10 : spot; // €/MWh
   function applyMode() { state.points = state.raw.map(x => ({ ...x, p: priceOf(x.spot, x.t) })); }
 
   const $ = (id) => document.getElementById(id);
@@ -493,16 +517,19 @@
   }
 
   // ---------- Bedienung ----------
-  function savePrefs() { try { localStorage.setItem("dapPrefs", JSON.stringify({ unit: state.unit, mode: state.mode, netz: state.netz, vat, parts: Object.fromEntries(parts.map(x => [x.k, +x.v])) })); } catch (e) {} }
+  function savePrefs() { try { localStorage.setItem("dapPrefs", JSON.stringify({ unit: state.unit, mode: state.mode, netz: state.netz, vat, ovr, lieferant })); } catch (e) {} }
   function renderParts() {
     const el = $("parts"); el.replaceChildren();
     const t = document.createElement("table");
-    t.innerHTML = '<thead><tr><th>Bestandteil</th><th class="r">ct/kWh netto</th></tr></thead>';
+    const yNow = yearOf(Date.now()), yNext = yNow + 1, hasNext = !!ABGABEN[yNext];
+    const nf3 = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+    t.innerHTML = `<thead><tr><th>Bestandteil</th><th class="r">ct/kWh netto ${yNow}</th></tr></thead>`;
     const tb = document.createElement("tbody");
-    const row = (label, note, val, onIn, step) => {
+    const row = (label, note, val, onIn, step, warn) => {
       const tr = document.createElement("tr");
       const c1 = document.createElement("td"); c1.textContent = label;
       if (note) { const n = document.createElement("div"); n.className = "sub"; n.style.fontSize = "11px"; n.textContent = note; c1.append(n); }
+      if (warn) { const w = document.createElement("div"); w.style.cssText = "font-size:11px;color:#b45309"; w.textContent = "⚠ unsicher: " + warn; c1.append(w); }
       const c2 = document.createElement("td"); c2.className = "r";
       const inp = document.createElement("input"); inp.type = "number"; inp.step = step || "0.001"; inp.value = val; inp.inputMode = "decimal";
       inp.style.cssText = "width:90px;text-align:right;font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)";
@@ -522,14 +549,22 @@
       c2.textContent = state.netz === "m3" ? `${nf2.format(y.nt)} / ${nf2.format(y.st)} / ${nf2.format(y.ht)}` : nf2.format(y.st);
       tr.append(c1, c2); tb.append(tr);
     }
-    for (const x of parts) row(x.label, x.note, x.v, v => { x.v = v; });
+    for (const x of PART_LABELS) {
+      const cur = abgYear(yNow)[x.k], nx = hasNext ? ABGABEN[yNext][x.k] : null;
+      let note = `${yNow}: ${cur.note}`;
+      if (typeof ovr[x.k] === "number") note += ` · eigener Wert (Standard ${nf3.format(cur.v)})`;
+      if (nx) note += ` · ab 01.01.${yNext}: ${nf3.format(nx.v)} (${nx.note})`;
+      const warn = [cur.u && `${yNow}: ${cur.u}`, nx && nx.u && `${yNext}: ${nx.u}`].filter(Boolean).join(" · ");
+      row(x.label, note, partVal(x.k, yNow), v => { if (Math.abs(v - cur.v) < 1e-9) delete ovr[x.k]; else ovr[x.k] = v; }, null, warn);
+    }
+    row("Aufschlag Stromlieferant (optional)", "laut deinem Tarif", lieferant, v => { lieferant = v; });
     row("Mehrwertsteuer (%)", "auf alle Bestandteile inkl. Börsenpreis", vat, v => { vat = v; }, "1");
     const trS = document.createElement("tr"); trS.style.fontWeight = "650";
     const s1 = document.createElement("td"), s2 = document.createElement("td"); s2.className = "r"; trS.append(s1, s2); tb.append(trS);
-    function updSum() { s1.textContent = state.netz === "m3" ? "Aufschlag gesamt brutto jetzt (ohne Börsenpreis)" : "Aufschlag gesamt brutto (ohne Börsenpreis)"; s2.textContent = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format((netzCt(Date.now()) + addCt()) * (1 + vat / 100)) + " ct/kWh"; }
+    function updSum() { s1.textContent = state.netz === "m3" ? "Aufschlag gesamt brutto jetzt (ohne Börsenpreis)" : "Aufschlag gesamt brutto (ohne Börsenpreis)"; s2.textContent = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format((netzCt(Date.now()) + addCt(Date.now())) * (1 + vat / 100)) + " ct/kWh"; }
     updSum(); t.append(tb); el.append(t);
   }
-  $("partsReset").addEventListener("click", () => { parts = PARTS_DEFAULT.map(x => ({ ...x })); vat = VAT_DEFAULT; savePrefs(); renderParts(); applyMode(); render(); });
+  $("partsReset").addEventListener("click", () => { ovr = {}; lieferant = LIEFERANT_DEFAULT; vat = VAT_DEFAULT; savePrefs(); renderParts(); applyMode(); render(); });
   for (const b of $("modeSeg").querySelectorAll("button")) {
     b.classList.toggle("on", b.dataset.mode === state.mode);
     b.addEventListener("click", () => { state.mode = b.dataset.mode; savePrefs(); for (const x of $("modeSeg").children) x.classList.toggle("on", x === b); applyMode(); render(); });
@@ -570,7 +605,7 @@
   window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 120); });
   // Jede Minute: Jetzt-Marker & aktuellen Preis weiterschieben; bei Datumswechsel neu laden
   setInterval(() => {
-    if (todayStr() !== lastDay) { lastDay = todayStr(); load(); return; }
+    if (todayStr() !== lastDay) { lastDay = todayStr(); renderParts(); load(); return; }
     if (state.points.length) render(); else statusLine();
   }, 30e3);
   setInterval(statusLine, 1000);
