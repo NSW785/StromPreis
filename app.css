@@ -1,0 +1,65 @@
+:root{
+  --bg:#f7f7f5; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e4e3de;
+  --accent:#2f6fde; --low:#2e9d6a; --mid:#d9a21b; --high:#d2513a; --neg:#6a4fd0;
+  --now:#1d1d1b;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#16171a; --card:#1f2024; --ink:#ecebe6; --muted:#9c9b95; --line:#33343a;
+    --accent:#6c9cff; --low:#43b582; --mid:#e0b03a; --high:#e8694f; --neg:#9a84ff; --now:#ecebe6; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+.wrap{max-width:1180px;margin:0 auto;padding:24px 20px 40px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;margin-bottom:18px}
+h1{font-size:22px;margin:0 0 2px;font-weight:650;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:13px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+select,button{font:inherit;font-size:13px;color:var(--ink);background:var(--card);
+  border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button:hover,select:hover{border-color:var(--muted)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;padding:6px 10px}
+.seg button.on{background:var(--ink);color:var(--card)}
+.status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin:-6px 0 16px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--low);flex:none}
+.dot.warn{background:var(--mid)} .dot.err{background:var(--high)}
+.dot.live{animation:pulse 2s infinite}
+.alert{font-size:13px;line-height:1.5;margin:-6px 0 16px;padding:10px 12px;border-radius:8px;
+  border:1px solid var(--high);background:color-mix(in srgb, var(--high) 10%, transparent)}
+.alert a{color:inherit}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpi .l{font-size:12px;color:var(--muted);margin-bottom:4px}
+.kpi .v{font-size:26px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.kpi .v small{font-size:13px;font-weight:500;color:var(--muted);margin-left:4px}
+.kpi .n{font-size:12px;color:var(--muted);margin-top:2px;font-variant-numeric:tabular-nums}
+.kpi.hero{border-color:var(--accent)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:760px){.grid2{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px;position:relative}
+.card h2{font-size:15px;margin:0 0 2px;font-weight:620}
+.card .meta{font-size:12px;color:var(--muted);margin-bottom:10px;font-variant-numeric:tabular-nums}
+.chart{width:100%;position:relative}
+.chart svg{display:block;width:100%;overflow:visible}
+.axis text{fill:var(--muted);font-size:11px}
+.axis line,.grid line{stroke:var(--line)}
+.zero{stroke:var(--muted);stroke-dasharray:3 3}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--card);font-size:12px;
+  padding:6px 8px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-110%);opacity:0;transition:opacity .08s;z-index:5;font-variant-numeric:tabular-nums}
+.empty{padding:40px 10px;text-align:center;color:var(--muted);font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:500;font-size:12px}
+#hourTable thead th{position:sticky;top:0;background:var(--card);z-index:1}
+td.r,th.r{text-align:right}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+footer{font-size:12px;color:var(--muted);margin-top:18px;line-height:1.6}
+footer a{color:inherit}
+nav.pages{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin-top:6px}
+nav.pages a{color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;padding-bottom:1px}
+nav.pages a:hover{color:var(--ink)}
+nav.pages a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
