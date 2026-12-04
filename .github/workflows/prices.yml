@@ -2,7 +2,12 @@ name: Strompreise aktualisieren
 
 on:
   schedule:
-    - cron: "7,37 * * * *"   # alle 30 Minuten (UTC)
+    # Nur im Veröffentlichungsfenster: Auktion ca. 12:45 Uhr, SMARD hat die Werte für
+    # morgen ab ca. 13:15 Uhr. Zeiten in UTC, deckt Winter- und Sommerzeit ab:
+    # 11:12–15:57 UTC = 12:12–16:57 Uhr MEZ bzw. 13:12–17:57 Uhr MESZ.
+    # Das Fenster reicht bewusst bis in den Nachmittag, weil GitHub geplante Läufe
+    # oft verspätet oder gar nicht startet. Ohne neue Preise wird nichts committet.
+    - cron: "12,27,42,57 11-15 * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -10,6 +15,8 @@ on:
 
 permissions:
   contents: write
+  issues: write
+  actions: read
 
 concurrency:
   group: prices
@@ -21,17 +28,52 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Day-Ahead-Preise DE-LU von Energy-Charts holen
+      # Hauptquelle SMARD (Bundesnetzagentur), Rückfall Energy-Charts.
+      # Beide werden abgefragt; SMARD gewinnt, außer Energy-Charts reicht weiter in die Zukunft.
+      - name: Day-Ahead-Preise DE-LU holen (SMARD, Rückfall Energy-Charts)
         run: |
           TODAY=$(TZ=Europe/Berlin date +%F)
           START=$(date -d "$TODAY -1 day" +%F)
           END=$(date -d "$TODAY +2 day" +%F)
+          FROM=$(TZ=Europe/Berlin date -d "$START 00:00" +%s)
+          TO=$(TZ=Europe/Berlin date -d "$END 00:00" +%s)
+          AT=$(date -u +%FT%TZ)
+
+          # SMARD: Filter 4169 = Großhandelspreis DE/LU, Wochendateien ab Montag 0 Uhr.
+          # Die letzten zwei Wochen abdecken, damit es auch am Wochenwechsel passt.
+          SMARD=https://www.smard.de/app/chart_data/4169/DE-LU
+          if curl -fsS --retry 3 --max-time 60 "$SMARD/index_quarterhour.json" -o idx.json; then
+            for T in $(jq -r '.timestamps[-2:][]' idx.json); do
+              curl -fsS --retry 3 --max-time 60 "$SMARD/4169_DE-LU_quarterhour_$T.json" -o "smard_$T.json" || true
+            done
+            jq -s --argjson from "$FROM" --argjson to "$TO" --arg at "$AT" '
+              [ .[].series[] | select(.[1] != null) | [(.[0] / 1000 | floor), .[1]]
+                | select(.[0] >= $from and .[0] < $to) ] | unique_by(.[0])
+              | select(length > 0)
+              | { unix_seconds: map(.[0]), price: map(.[1]), unit: "EUR / MWh",
+                  license_info: "Bundesnetzagentur | SMARD.de, CC BY 4.0",
+                  source: "SMARD", fetched: $at }' smard_*.json > smard.json 2>/dev/null || true
+            rm -f idx.json smard_*.json
+          fi
+
           curl -fsS --retry 3 --max-time 60 \
-            "https://api.energy-charts.info/price?bzn=DE-LU&start=$START&end=$END" -o raw.json
-          jq -e '(.price | length) > 0' raw.json > /dev/null
-          jq --arg at "$(date -u +%FT%TZ)" \
-            '{unix_seconds, price, unit, license_info, fetched: $at}' raw.json > new.json
-          rm raw.json
+            "https://api.energy-charts.info/price?bzn=DE-LU&start=$START&end=$END" -o raw.json \
+            && jq --arg at "$AT" 'select((.price | length) > 0)
+                 | {unix_seconds, price, unit, license_info, source: "Energy-Charts", fetched: $at}' raw.json > ec.json \
+            || true
+          rm -f raw.json
+
+          for F in smard.json ec.json; do [ -s "$F" ] || rm -f "$F"; done
+          LAST() { jq '.unix_seconds[-1]' "$1"; }
+          if [ -f smard.json ] && { [ ! -f ec.json ] || [ "$(LAST smard.json)" -ge "$(LAST ec.json)" ]; }; then
+            mv smard.json new.json
+          elif [ -f ec.json ]; then
+            mv ec.json new.json
+          else
+            echo "Weder SMARD noch Energy-Charts lieferten Preise."; exit 1
+          fi
+          rm -f smard.json ec.json
+          echo "Quelle: $(jq -r .source new.json), $(jq '.unix_seconds | length' new.json) Werte"
 
       - name: Nur bei geänderten Preisen committen
         run: |
@@ -45,3 +87,45 @@ jobs:
           git add prices.json
           git commit -m "Strompreise aktualisiert ($(TZ=Europe/Berlin date '+%d.%m.%Y %H:%M'))"
           git push
+
+      # Ab 3 gescheiterten Läufen in Folge ein Issue öffnen (GitHub benachrichtigt per Mail),
+      # beim nächsten erfolgreichen Lauf wieder schließen.
+      - name: Meldung bei wiederholtem Scheitern
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCHWELLE: 3
+        run: |
+          # Abgeschlossene Läufe vor diesem; dieser zählt als weiterer Fehlschlag.
+          VORHER=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/prices.yml/runs?status=completed&per_page=20" \
+            --jq '[.workflow_runs[] | select(.id != ${{ github.run_id }}) | .conclusion | select(. != "cancelled" and . != "skipped")]
+                  | (map(. == "success") | index(true)) // length')
+          FEHL=$((VORHER + 1))
+          echo "Gescheiterte Läufe in Folge: $FEHL"
+          [ "$FEHL" -ge "$SCHWELLE" ] || exit 0
+          TITEL="Preisaktualisierung scheitert wiederholt"
+          OFFEN=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq "[.[] | select(.title == \"$TITEL\")][0].number // empty")
+          LINK="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -n "$OFFEN" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$OFFEN/comments" -f body="Weiterhin gescheitert ($FEHL Läufe in Folge): $LINK" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$TITEL" \
+              -f body="Der Workflow \"Strompreise aktualisieren\" ist $FEHL-mal hintereinander gescheitert. Das Dashboard ruft die Preise solange direkt ab, prices.json wird aber nicht mehr aktualisiert.
+
+          Letzter Lauf: $LINK
+
+          Dieses Issue schließt sich beim nächsten erfolgreichen Lauf von selbst." > /dev/null
+          fi
+
+      - name: Meldung schließen, wenn es wieder läuft
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITEL="Preisaktualisierung scheitert wiederholt"
+          for N in $(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+              --jq ".[] | select(.title == \"$TITEL\") | .number"); do
+            gh api "repos/$GITHUB_REPOSITORY/issues/$N/comments" -f body="Läuft wieder: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$N" -f state=closed > /dev/null
+          done
