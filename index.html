@@ -76,19 +76,6 @@
       <div class="sub" id="subtitle">Heute und morgen · EPEX Spot Day-Ahead-Auktion</div>
     </div>
     <div class="controls">
-      <label class="sub" for="zone">Gebotszone</label>
-      <select id="zone">
-        <option value="DE-LU">Deutschland/Luxemburg</option>
-        <option value="AT">Österreich</option>
-        <option value="CH">Schweiz</option>
-        <option value="FR">Frankreich</option>
-        <option value="NL">Niederlande</option>
-        <option value="BE">Belgien</option>
-        <option value="PL">Polen</option>
-        <option value="CZ">Tschechien</option>
-        <option value="DK1">Dänemark West (DK1)</option>
-        <option value="DK2">Dänemark Ost (DK2)</option>
-      </select>
       <div class="seg" id="modeSeg" role="group" aria-label="Preisart">
         <button data-mode="spot">Börse</button>
         <button data-mode="end" class="on">Endpreis 91413</button>
@@ -153,9 +140,8 @@
   </div>
 
   <footer>
-    Datenquelle für DE-LU: <a href="https://www.smard.de" target="_blank" rel="noopener">Bundesnetzagentur | SMARD.de</a>, Lizenz CC BY 4.0;
-    übrige Zonen und Ausweichquelle: <a href="https://www.energy-charts.info" target="_blank" rel="noopener">Energy-Charts (Fraunhofer ISE)</a>, Lizenz CC BY 4.0;
-    weitere Ausweichquelle für DE-LU/AT: <a href="https://www.awattar.de" target="_blank" rel="noopener">aWATTar</a>.
+    Gebotszone Deutschland/Luxemburg (DE-LU). Datenquelle: <a href="https://www.smard.de" target="_blank" rel="noopener">Bundesnetzagentur | SMARD.de</a>, Lizenz CC BY 4.0;
+    Ausweichquellen: <a href="https://www.energy-charts.info" target="_blank" rel="noopener">Energy-Charts (Fraunhofer ISE)</a>, Lizenz CC BY 4.0, und <a href="https://www.awattar.de" target="_blank" rel="noopener">aWATTar</a>.
     Im Modus „Börse“ reine Börsenpreise, im Modus „Endpreis“ inkl. Netzentgelt, Abgaben, Umlagen, Stromsteuer und MwSt (ohne Grundpreis und ohne Aufschlag des Stromlieferanten, sofern nicht eingetragen). Zeiten in Europe/Berlin.
     Die Seite holt alle 15 Minuten neue Daten. Solange die Preise für morgen fehlen (Auktionsergebnis ca. 12:45–13:00 Uhr), fragt sie alle 5 Minuten nach.
   </footer>
@@ -165,7 +151,7 @@
 (() => {
   "use strict";
   const TZ = "Europe/Berlin";
-  const state = { zone: "DE-LU", unit: "ct", mode: "end", netz: "std", day: 0, raw: [], points: [], source: "", fetchedAt: null, error: null, step: 900 };
+  const state = { unit: "ct", mode: "end", netz: "std", day: 0, raw: [], points: [], source: "", fetchedAt: null, error: null, step: 900 };
   // Preisbestandteile 2026, netto ct/kWh (Haushalt, < 1 GWh/a)
   const PARTS_DEFAULT = [
     { k: "ka", label: "Konzessionsabgabe (Tarifkunde, Gemeinde bis 25.000 Einw.)", v: 1.32, note: "Preisblatt 4 (Sondervertrag 0,11; Schwachlast 0,61)" },
@@ -179,7 +165,7 @@
   let parts = PARTS_DEFAULT.map(x => ({ ...x })), vat = VAT_DEFAULT;
   try {
     const s = JSON.parse(localStorage.getItem("dapPrefs") || "{}");
-    if (s.zone) state.zone = s.zone; if (s.unit) state.unit = s.unit; if (s.mode) state.mode = s.mode; if (s.netz) state.netz = s.netz;
+    if (s.unit) state.unit = s.unit; if (s.mode) state.mode = s.mode; if (s.netz) state.netz = s.netz;
     if (s.parts) for (const x of parts) if (typeof s.parts[x.k] === "number") x.v = s.parts[x.k];
     if (typeof s.vat === "number") vat = s.vat;
   } catch (e) {}
@@ -213,8 +199,9 @@
   const fmt = (eurMwh) => eurMwh == null || isNaN(eurMwh) ? "–" : nf().format(conv(eurMwh));
 
   // ---------- Daten laden ----------
-  async function fetchEnergyCharts(zone, d0, d3) {
-    const url = `https://api.energy-charts.info/price?bzn=${encodeURIComponent(zone)}&start=${d0}&end=${d3}`;
+  // Nur Gebotszone Deutschland/Luxemburg (DE-LU).
+  async function fetchEnergyCharts(d0, d3) {
+    const url = `https://api.energy-charts.info/price?bzn=DE-LU&start=${d0}&end=${d3}`;
     const r = await fetch(url, { cache: "no-store" });
     if (!r.ok) throw new Error("Energy-Charts HTTP " + r.status);
     const j = await r.json();
@@ -225,8 +212,7 @@
     return { pts, source: "Energy-Charts" };
   }
   // SMARD (Bundesnetzagentur): Filter 4169 = Großhandelspreis DE/LU, Wochendateien ab Montag 0 Uhr.
-  async function fetchSmard(zone, startMs, endMs) {
-    if (zone !== "DE-LU") throw new Error("SMARD nur für DE-LU");
+  async function fetchSmard(startMs, endMs) {
     const base = "https://www.smard.de/app/chart_data/4169/DE-LU";
     const ir = await fetch(`${base}/index_quarterhour.json`, { cache: "no-store" });
     if (!ir.ok) throw new Error("SMARD HTTP " + ir.status);
@@ -241,10 +227,8 @@
     if (!pts.length) throw new Error("SMARD: keine Werte");
     return { pts, source: "SMARD" };
   }
-  async function fetchAwattar(zone, startMs, endMs) {
-    const host = zone === "AT" ? "api.awattar.at" : zone === "DE-LU" ? "api.awattar.de" : null;
-    if (!host) throw new Error("keine Ausweichquelle für " + zone);
-    const r = await fetch(`https://${host}/v1/marketdata?start=${startMs}&end=${endMs}`, { cache: "no-store" });
+  async function fetchAwattar(startMs, endMs) {
+    const r = await fetch(`https://api.awattar.de/v1/marketdata?start=${startMs}&end=${endMs}`, { cache: "no-store" });
     if (!r.ok) throw new Error("aWATTar HTTP " + r.status);
     const j = await r.json();
     const pts = (j.data || []).map(d => ({ t: d.start_timestamp, p: +d.marketprice, e: d.end_timestamp }));
@@ -259,33 +243,31 @@
     const today = todayStr(), tomorrow = addDays(today, 1);
     const d0 = addDays(today, -1), d3 = addDays(today, 3); // großzügig, dann nach Berliner Datum filtern
     const ms0 = Date.parse(d0 + "T00:00:00Z"), ms3 = Date.parse(d3 + "T00:00:00Z");
-    const direct = [() => fetchSmard(state.zone, ms0, ms3), () => fetchEnergyCharts(state.zone, d0, d3), () => fetchAwattar(state.zone, ms0, ms3)];
+    const direct = [() => fetchSmard(ms0, ms3), () => fetchEnergyCharts(d0, d3), () => fetchAwattar(ms0, ms3)];
     let res = null, errs = [];
-    if (state.zone === "DE-LU") {
-      try {
-        const r = await fetch("prices.json?t=" + Date.now(), { cache: "no-store" });
-        if (!r.ok) throw new Error("prices.json HTTP " + r.status);
-        const j = await r.json(), pts = [];
-        for (let i = 0; i < (j.unix_seconds || []).length; i++) if (j.price[i] != null) pts.push({ t: j.unix_seconds[i] * 1000, p: +j.price[i] });
-        if (!pts.some(x => berlin(x.t).date === today)) throw new Error("prices.json enthält keine Werte für heute");
-        res = { pts, source: j.source || "Energy-Charts", dataAt: j.fetched ? Date.parse(j.fetched) : null };
-      } catch (e) { errs.push(e.message); }
-      // prices.json hat heute, aber (noch) nicht morgen: ab 13 Uhr direkt nachladen,
-      // weil der Workflow oft erst Stunden nach der Auktion läuft.
-      const nowB = berlin(Date.now());
-      if (res && nowB.h >= 13 && !res.pts.some(x => berlin(x.t).date === tomorrow)) {
-        for (const get of direct) {
-          try {
-            const live = await get();
-            if (live.pts.some(x => berlin(x.t).date === tomorrow)) { res = live; break; }
-          } catch (e) { /* prices.json bleibt gültig */ }
-        }
+    try {
+      const r = await fetch("prices.json?t=" + Date.now(), { cache: "no-store" });
+      if (!r.ok) throw new Error("prices.json HTTP " + r.status);
+      const j = await r.json(), pts = [];
+      for (let i = 0; i < (j.unix_seconds || []).length; i++) if (j.price[i] != null) pts.push({ t: j.unix_seconds[i] * 1000, p: +j.price[i] });
+      if (!pts.some(x => berlin(x.t).date === today)) throw new Error("prices.json enthält keine Werte für heute");
+      res = { pts, source: j.source || "Energy-Charts", dataAt: j.fetched ? Date.parse(j.fetched) : null };
+    } catch (e) { errs.push(e.message); }
+    // prices.json hat heute, aber (noch) nicht morgen: ab 13 Uhr direkt nachladen,
+    // weil der Workflow oft erst Stunden nach der Auktion läuft.
+    const nowB = berlin(Date.now());
+    if (res && nowB.h >= 13 && !res.pts.some(x => berlin(x.t).date === tomorrow)) {
+      for (const get of direct) {
+        try {
+          const live = await get();
+          if (live.pts.some(x => berlin(x.t).date === tomorrow)) { res = live; break; }
+        } catch (e) { /* prices.json bleibt gültig */ }
       }
     }
     for (const get of direct) {
       if (res) break;
-      try { res = await get(); if (state.zone === "DE-LU") res.stale = "prices.json veraltet oder nicht erreichbar"; }
-      catch (e) { if (state.zone === "DE-LU" || !/^(SMARD nur|keine Ausweich)/.test(e.message)) errs.push(e.message); }
+      try { res = await get(); res.stale = "prices.json veraltet oder nicht erreichbar"; }
+      catch (e) { errs.push(e.message); }
     }
     if (!res) { state.error = errs.join(" · "); setStatus("Laden fehlgeschlagen: " + state.error, "err", false); render(); scheduleNext(); return; }
 
@@ -363,7 +345,7 @@
     const now = Date.now();
     const cur = state.points.find(x => x.t <= now && now < x.e);
     const sT = stats(pT), sM = stats(pM);
-    $("subtitle").textContent = `${dayLabel.format(new Date())} und ${dayLabel.format(new Date(Date.parse(tomorrow + "T12:00:00Z")))} · Gebotszone ${state.zone} · ${state.mode === "end" ? (state.netz === "m3" ? "Endpreis brutto PLZ 91413, Netzentgelt § 14a Modul 3" : "Endpreis brutto PLZ 91413 (ohne Messstellenbetrieb)") : "reiner Börsenpreis netto"}`;
+    $("subtitle").textContent = `${dayLabel.format(new Date())} und ${dayLabel.format(new Date(Date.parse(tomorrow + "T12:00:00Z")))} · Gebotszone Deutschland/Luxemburg · ${state.mode === "end" ? (state.netz === "m3" ? "Endpreis brutto PLZ 91413, Netzentgelt § 14a Modul 3" : "Endpreis brutto PLZ 91413 (ohne Messstellenbetrieb)") : "reiner Börsenpreis netto"}`;
 
     const k = $("kpis"); k.replaceChildren();
     k.append(kpi("Aktueller Preis", cur ? fmt(cur.p) : "–", cur ? `${hm(cur.t)}–${hm(cur.e)} Uhr${state.mode === "end" ? ` · Börse ${fmt(cur.spot)}` : ""}` : "kein Wert für jetzt", true));
@@ -519,7 +501,7 @@
   }
 
   // ---------- Bedienung ----------
-  function savePrefs() { try { localStorage.setItem("dapPrefs", JSON.stringify({ zone: state.zone, unit: state.unit, mode: state.mode, netz: state.netz, vat, parts: Object.fromEntries(parts.map(x => [x.k, +x.v])) })); } catch (e) {} }
+  function savePrefs() { try { localStorage.setItem("dapPrefs", JSON.stringify({ unit: state.unit, mode: state.mode, netz: state.netz, vat, parts: Object.fromEntries(parts.map(x => [x.k, +x.v])) })); } catch (e) {} }
   function renderParts() {
     const el = $("parts"); el.replaceChildren();
     const t = document.createElement("table");
@@ -565,8 +547,6 @@
     b.addEventListener("click", () => { state.netz = b.dataset.netz; savePrefs(); for (const x of $("netzSeg").children) x.classList.toggle("on", x === b); renderParts(); applyMode(); render(); });
   }
   renderParts();
-  $("zone").value = state.zone;
-  $("zone").addEventListener("change", e => { state.zone = e.target.value; savePrefs(); state.points = []; load(); });
   for (const b of $("unitSeg").querySelectorAll("button")) {
     b.classList.toggle("on", b.dataset.unit === state.unit);
     b.addEventListener("click", () => { state.unit = b.dataset.unit; savePrefs(); for (const x of $("unitSeg").children) x.classList.toggle("on", x === b); render(); });
