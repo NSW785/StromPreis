@@ -141,7 +141,7 @@
 
   <footer>
     Gebotszone Deutschland/Luxemburg (DE-LU). Datenquelle: <a href="https://www.smard.de" target="_blank" rel="noopener">Bundesnetzagentur | SMARD.de</a>, Lizenz CC BY 4.0;
-    Ausweichquellen: <a href="https://www.energy-charts.info" target="_blank" rel="noopener">Energy-Charts (Fraunhofer ISE)</a>, Lizenz CC BY 4.0, und <a href="https://www.awattar.de" target="_blank" rel="noopener">aWATTar</a>.
+    Ausweichquelle: <a href="https://www.energy-charts.info" target="_blank" rel="noopener">Energy-Charts (Fraunhofer ISE)</a>, Lizenz CC BY 4.0.
     Im Modus „Börse“ reine Börsenpreise, im Modus „Endpreis“ inkl. Netzentgelt, Abgaben, Umlagen, Stromsteuer und MwSt (ohne Grundpreis und ohne Aufschlag des Stromlieferanten, sofern nicht eingetragen). Zeiten in Europe/Berlin.
     Die Seite holt alle 15 Minuten neue Daten. Solange die Preise für morgen fehlen (Auktionsergebnis ca. 12:45–13:00 Uhr), fragt sie alle 5 Minuten nach.
   </footer>
@@ -227,14 +227,6 @@
     if (!pts.length) throw new Error("SMARD: keine Werte");
     return { pts, source: "SMARD" };
   }
-  async function fetchAwattar(startMs, endMs) {
-    const r = await fetch(`https://api.awattar.de/v1/marketdata?start=${startMs}&end=${endMs}`, { cache: "no-store" });
-    if (!r.ok) throw new Error("aWATTar HTTP " + r.status);
-    const j = await r.json();
-    const pts = (j.data || []).map(d => ({ t: d.start_timestamp, p: +d.marketprice, e: d.end_timestamp }));
-    if (!pts.length) throw new Error("aWATTar: keine Werte");
-    return { pts, source: "aWATTar" };
-  }
 
   function todayStr() { return berlin(Date.now()).date; }
 
@@ -243,7 +235,7 @@
     const today = todayStr(), tomorrow = addDays(today, 1);
     const d0 = addDays(today, -1), d3 = addDays(today, 3); // großzügig, dann nach Berliner Datum filtern
     const ms0 = Date.parse(d0 + "T00:00:00Z"), ms3 = Date.parse(d3 + "T00:00:00Z");
-    const direct = [() => fetchSmard(ms0, ms3), () => fetchEnergyCharts(d0, d3), () => fetchAwattar(ms0, ms3)];
+    const direct = [() => fetchSmard(ms0, ms3), () => fetchEnergyCharts(d0, d3)];
     let res = null, errs = [];
     try {
       const r = await fetch("prices.json?t=" + Date.now(), { cache: "no-store" });
@@ -278,7 +270,7 @@
     const step = diffs.length ? diffs[Math.floor(diffs.length / 2)] : 3600000;
     state.step = step;
     state.raw = res.pts
-      .map(x => ({ t: x.t, e: x.e || x.t + step, p: x.p, d: berlin(x.t).date }))
+      .map(x => ({ t: x.t, e: x.t + step, p: x.p, d: berlin(x.t).date }))
       .filter(x => x.d === today || x.d === tomorrow)
       .map(x => ({ ...x, spot: x.p }));
     applyMode();
