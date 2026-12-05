@@ -8,6 +8,8 @@
   // Arbeitspreise netto ct/kWh. m3: Zeitfenster für § 14a Modul 3 in Stunden (Dezimal, Ende exklusiv), sonst Standard.
   // quarters: Quartale, in denen HT/NT gelten (sonst ganztägig Standard). gp: Grundpreis Netz €/a netto.
   // Fehlt ein Jahr, gilt das letzte bekannte Jahr und die Seite zeigt eine ⚠-Warnung.
+  // gv: Grundversorgungstarif des örtlichen Grundversorgers (Linie im Diagramm), ap = Arbeitspreis brutto ct/kWh,
+  // gp = Grundpreis brutto €/a (nicht in der Linie enthalten).
   const NETZ_PROFILES = {
     swn: {
       name: "Stadtwerke Neustadt a. d. Aisch", short: "Stadtwerke Neustadt", page: "index.html",
@@ -19,6 +21,15 @@
       kaNote: "Preisblatt 4 (Sondervertrag 0,11; Schwachlast 0,61)",
       gpText: "Grundpreis dort 0 €/Jahr",
       srcLinks: [],
+      gv: {
+        name: "Grundversorgung Stadtwerke Neustadt a. d. Aisch", short: "Grundversorgung NeuStadtWerke",
+        years: {
+          2026: { ap: 39.97, gp: 120, src: "Eintarif, gültig ab 01.01.2026" },
+          2027: { ap: 39.97, gp: 120, src: "Eintarif, Preisblatt ab 01.01.2027, unverändert" },
+        },
+        missingNote: "Grundversorgungspreise für dieses Jahr noch nicht gefunden, bis dahin gilt der letzte bekannte Preis",
+        link: { label: "Stadtwerke Neustadt a. d. Aisch, Preisblatt Grundversorgung Strom", url: "https://www.neustadtwerke.de/data/Mediacenter-Datenarchiv/Dateien_Service/Tarife_Strom/STROM_GrundV_ET_PRB.pdf" },
+      },
     },
     nergie: {
       name: "N-ERGIE Netz GmbH", short: "N-ERGIE Netz", page: "n-ergie.html",
@@ -30,6 +41,15 @@
       kaNote: "N-ERGIE Netz Preisblatt 7, Gemeinde bis 25.000 Einw. (Sondervertrag 0,11; Schwachlast 0,61)",
       gpText: "dazu Grundbetrag 95 €/Jahr netto (113,05 € brutto), der im kWh-Preis nicht enthalten ist",
       srcLinks: [{ label: "N-ERGIE Netz, Preisblätter Netzentgelte Strom 2026", url: "https://www.n-ergie-netz.de/public/remotemedien/media/nng/produkte_und_dienstleistungen_2/netzentgelte_1/netzentgelte_strom/ne_strom_2026_end/N_Preisblatt_Gesamt_2026_end.pdf" }],
+      gv: {
+        name: "Grundversorgung N-ERGIE (STROM STANDARD)", short: "Grundversorgung N-ERGIE",
+        years: {
+          2026: { ap: 32.81, gp: 182.13, src: "STROM STANDARD ab ca. 1.400 kWh/Jahr, bis 31.12.2026; bis 1.400 kWh/Jahr 35,16 ct/kWh und 148,93 €/Jahr" },
+          2027: { ap: 37.57, gp: 194.03, src: "STROM STANDARD ab ca. 1.400 kWh/Jahr, ab 01.01.2027; bis 1.400 kWh/Jahr 39,92 ct/kWh und 160,83 €/Jahr" },
+        },
+        missingNote: "Grundversorgungspreise für dieses Jahr noch nicht gefunden, bis dahin gilt der letzte bekannte Preis",
+        link: { label: "N-ERGIE, Preistabelle Strom (Grundversorgung STROM STANDARD)", url: "https://www.n-ergie.de/public/remotemedien/media/n_ergie_uploads/Preistabelle_Strom.pdf" },
+      },
     },
   };
   const PROFILE_KEYS = (document.body.dataset.netz || "swn").split(",").map(s => s.trim()).filter(k => NETZ_PROFILES[k]);
@@ -80,7 +100,10 @@
       <span><i class="sw" style="background:var(--high)"></i>teures Drittel</span>
       <span><i class="sw" style="background:var(--neg)"></i>negativ</span>
       <span><i class="sw" style="background:var(--now);width:2px"></i>jetzt</span>
+      <span id="gvLegend" hidden><i class="sw gvsw"></i><span id="gvLegendText"></span></span>
+      <button id="gvToggle" class="gvbtn" aria-pressed="true">Grundversorgung einblenden</button>
     </div>
+    <div class="gvnote" id="gvNote" hidden></div>
   </div>
 
   <div class="grid2">
@@ -128,7 +151,7 @@
     for (const a of document.querySelectorAll("nav.pages a")) if (a.getAttribute("href") === here) a.setAttribute("aria-current", "page");
   }
 
-  const state = { unit: "ct", mode: "end", netz: "std", day: 0, raw: [], points: [], source: "", fetchedAt: null, error: null, step: 900 };
+  const state = { unit: "ct", mode: "end", netz: "std", gv: true, day: 0, raw: [], points: [], source: "", fetchedAt: null, error: null, step: 900 };
   // Abgaben, Steuern und Umlagen pro Jahr, netto ct/kWh (Haushalt, < 1 GWh/a). u = unsicher (Begründung)
   const PART_LABELS = [
     { k: "ka", label: "Konzessionsabgabe (Tarifkunde, Gemeinde bis 25.000 Einw.)" },
@@ -160,7 +183,7 @@
   let ovr = {}, lieferant = LIEFERANT_DEFAULT, vat = VAT_DEFAULT;
   try {
     const s = JSON.parse(localStorage.getItem("dapPrefs") || "{}");
-    if (s.unit) state.unit = s.unit; if (s.mode) state.mode = s.mode; if (s.netz) state.netz = s.netz;
+    if (s.unit) state.unit = s.unit; if (s.mode) state.mode = s.mode; if (s.netz) state.netz = s.netz; if (typeof s.gv === "boolean") state.gv = s.gv;
     if (s.ovr) { for (const x of PART_LABELS) if (typeof s.ovr[x.k] === "number") ovr[x.k] = s.ovr[x.k]; }
     else if (s.parts) for (const x of PART_LABELS) { // altes Format: nur echte Abweichungen von 2026 übernehmen
       const v = s.parts[x.k]; if (typeof v === "number" && Math.abs(v - ABGABEN[2026][x.k].v) > 1e-9) ovr[x.k] = v;
@@ -178,6 +201,16 @@
     return { ...P[k], year: k, missing: y > k ? (profile().missingNote || `Preisblatt ${y} fehlt, Werte von ${k}`) : null };
   }
   const netzYear = (date) => netzYearNum(+date.slice(0, 4));
+  // Grundversorgungstarif für ein Jahr; fehlt es, letztes bekanntes Jahr mit Hinweis
+  function gvYearNum(y) {
+    const G = profile().gv; if (!G) return null;
+    if (G.years[y]) return { ...G.years[y], year: y };
+    const ks = Object.keys(G.years).map(Number).sort((a, b) => a - b);
+    const k = ks.filter(x => x <= y).pop() ?? ks[0];
+    return { ...G.years[k], year: k, missing: y > k ? G.missingNote : null };
+  }
+  const gvShown = () => state.gv && state.mode === "end" && !!profile().gv;
+  const gvOf = (t) => gvYearNum(yearOf(t)).ap * 10; // €/MWh brutto
   // Modul 3: Tarifstufe aus den Zeitfenstern des Netzbetreibers
   function netzStufe(h, m, month) {
     const z = profile().m3, x = h + m / 60;
@@ -358,10 +391,37 @@
 
     $("combinedMeta").textContent = state.error && !state.points.length ? "" :
       `${state.points.length} Werte · ${unitLabel()} · Spanne ${fmt(Math.min(...state.points.map(x => x.p)))} bis ${fmt(Math.max(...state.points.map(x => x.p)))}`;
+    renderGv(today, tomorrow);
     drawChart($("chartAll"), state.points, today);
     renderCheap(now);
     renderHours(state.day === 0 ? pT : pM, state.day === 0 ? "heute" : "morgen");
     statusLine();
+  }
+
+  function renderGv(today, tomorrow) {
+    const G = profile().gv, btn = $("gvToggle");
+    btn.hidden = !G; if (!G) { $("gvLegend").hidden = true; $("gvNote").hidden = true; return; }
+    btn.classList.toggle("on", state.gv); btn.setAttribute("aria-pressed", state.gv);
+    btn.textContent = state.gv ? "Grundversorgung ausblenden" : "Grundversorgung einblenden";
+    btn.disabled = state.mode !== "end";
+    btn.title = state.mode !== "end" ? "Nur im Modus „Endpreis“ vergleichbar (Grundversorgung ist ein Bruttopreis)" : `${G.name} als Linie ein- oder ausblenden`;
+    const show = gvShown();
+    $("gvLegend").hidden = !show; $("gvNote").hidden = !show;
+    if (!show) return;
+    const ys = [...new Set([today, tomorrow].map(d => +d.slice(0, 4)))].map(gvYearNum);
+    const nf2 = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    $("gvLegendText").textContent = `${G.short} ${ys.map(y => `${fmt(y.ap * 10)}`).join(" → ")} ${unitLabel()}`;
+    const note = $("gvNote"); note.replaceChildren();
+    note.append(document.createTextNode(`${G.name}: Arbeitspreis brutto ${ys.map(y => `${nf2.format(y.ap)} ct/kWh, Grundpreis ${nf2.format(y.gp)} €/Jahr (${y.src})`).join("; ab Jahreswechsel ")}. Grundpreise sind weder in der Linie noch in den Endpreisen enthalten.`));
+    const yLast = +tomorrow.slice(0, 4), nx = G.years[yLast + 1];
+    if (nx) note.append(document.createTextNode(` Ab 01.01.${yLast + 1}: ${nf2.format(nx.ap)} ct/kWh, Grundpreis ${nf2.format(nx.gp)} €/Jahr (${nx.src}).`));
+    else if (Object.keys(G.years).length && !ys.some(y => y.missing) && +today.slice(5, 7) >= 11) {
+      const w = document.createElement("div"); w.style.color = "#b45309"; w.textContent = `⚠ Preise ab 01.01.${yLast + 1} noch nicht eingetragen`; note.append(w);
+    }
+    note.append(document.createTextNode(" Quelle: "));
+    { const a = document.createElement("a"); a.href = G.link.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = G.link.label; note.append(a, document.createTextNode(".")); }
+    const miss = ys.filter(y => y.missing);
+    if (miss.length) { const w = document.createElement("div"); w.style.color = "#b45309"; w.textContent = "⚠ " + miss.map(y => y.missing).join(" · "); note.append(w); }
   }
 
   function colorFor(p, q1, q2) {
@@ -380,6 +440,13 @@
     const t0 = Date.parse(today + "T00:00:00Z"); // nur als Referenz; x-Achse aus Daten
     const xs = pts[0].t, xe = Math.max(pts[pts.length - 1].e, xs + 24 * 3600e3);
     const vals = pts.map(x => conv(x.p));
+    // Grundversorgung: ein Abschnitt je Kalendertag (Preis kann zum Jahreswechsel springen)
+    const gvSegs = [];
+    if (gvShown()) for (const d of [...new Set(pts.map(x => x.d))]) {
+      const dp = pts.filter(x => x.d === d);
+      gvSegs.push({ a: dp[0].t, b: dp[dp.length - 1].e, v: conv(gvOf(dp[0].t)) });
+    }
+    for (const s of gvSegs) vals.push(s.v);
     let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
     const pad = (hi - lo) * 0.08 || 1; hi += pad; if (lo < 0) lo -= pad;
     const X = (t) => m.l + (t - xs) / (xe - xs) * iw;
@@ -419,6 +486,15 @@
       }
       if (b.h % every === 0 && t < xe) { const tx = mk("text", { x: X(t), y: H - 8, "text-anchor": "middle" }, ax); tx.textContent = String(b.h).padStart(2, "0") + ":00"; }
     }
+    // Grundversorgungs-Linie
+    for (let i = 0; i < gvSegs.length; i++) {
+      const s = gvSegs[i], g2 = mk("g", { class: "gvline" });
+      mk("line", { x1: X(s.a), x2: X(s.b), y1: Y(s.v), y2: Y(s.v) }, g2);
+      if (i && Math.abs(gvSegs[i - 1].v - s.v) > 1e-9) mk("line", { x1: X(s.a), x2: X(s.a), y1: Y(gvSegs[i - 1].v), y2: Y(s.v) }, g2);
+      if (i === 0 || Math.abs(gvSegs[i - 1].v - s.v) > 1e-9) {
+        const lt = mk("text", { x: X(s.a) + 4, y: Y(s.v) - 4 }, g2); lt.textContent = `Grundversorgung ${nf().format(s.v)}`;
+      }
+    }
     // Jetzt-Linie
     const now = Date.now();
     if (now >= xs && now <= xe) { mk("line", { x1: X(now), x2: X(now), y1: m.t - 4, y2: m.t + ih, stroke: "var(--now)", "stroke-width": 2 }); }
@@ -432,7 +508,9 @@
       const t = xs + (sx - m.l) / iw * (xe - xs);
       const p = pts.find(x => x.t <= t && t < x.e); if (!p) { hide(); return; }
       hl.setAttribute("x", X(p.t)); hl.setAttribute("opacity", 0.08);
-      tip.textContent = `${p.d === today ? "Heute" : "Morgen"} ${hm(p.t)}–${hm(p.e)}: ${fmt(p.p)} ${unitLabel()}`;
+      let gvTxt = "";
+      if (gvShown()) { const d = p.p - gvOf(p.t); gvTxt = ` · ${d > 0 ? "+" : ""}${fmt(d)} ggü. Grundversorgung`; }
+      tip.textContent = `${p.d === today ? "Heute" : "Morgen"} ${hm(p.t)}–${hm(p.e)}: ${fmt(p.p)} ${unitLabel()}${gvTxt}`;
       const px = (X(p.t) + bw / 2) * (r.width / W);
       tip.style.left = Math.min(r.width - 90, Math.max(90, px)) + "px";
       tip.style.top = (Y(Math.max(0, conv(p.p))) * (r.height / H)) + "px"; tip.style.opacity = 1;
@@ -502,7 +580,7 @@
   }
 
   // ---------- Bedienung ----------
-  function savePrefs() { try { localStorage.setItem("dapPrefs", JSON.stringify({ unit: state.unit, mode: state.mode, netz: state.netz, vat, ovr, lieferant })); } catch (e) {} }
+  function savePrefs() { try { localStorage.setItem("dapPrefs", JSON.stringify({ unit: state.unit, mode: state.mode, netz: state.netz, gv: state.gv, vat, ovr, lieferant })); } catch (e) {} }
   function renderParts() {
     const el = $("parts"); el.replaceChildren();
     const t = document.createElement("table");
@@ -585,6 +663,7 @@
       });
     }
   }
+  $("gvToggle").addEventListener("click", () => { state.gv = !state.gv; savePrefs(); render(); });
   $("partsReset").addEventListener("click",() => { ovr = {}; lieferant = LIEFERANT_DEFAULT; vat = VAT_DEFAULT; savePrefs(); renderParts(); applyMode(); render(); });
   for (const b of $("modeSeg").querySelectorAll("button")) {
     b.classList.toggle("on", b.dataset.mode === state.mode);
