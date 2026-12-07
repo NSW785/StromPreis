@@ -680,7 +680,7 @@
   }
   for (const b of $("daySeg").querySelectorAll("button")) b.addEventListener("click", () => { state.day = +b.dataset.day; scrollPending = true; for (const x of $("daySeg").children) x.classList.toggle("on", x === b); render(); });
   // ---------- Überwachung des Aktualisierungs-Workflows ----------
-  const REPO = "NSW785/StromPreis", WF_FAILS = 3, WF_MAX_AGE_H = 24;
+  const REPO = "NSW785/StromPreis", WF_FAILS = 3, WF_MAX_AGE_H = 36; // Workflow läuft planmäßig nur einmal am Tag (Fenster 11–16 UTC), GitHub startet ihn oft Stunden später oder lässt einen Tag aus
   async function checkWorkflow() {
     const box = $("wfAlert");
     try {
