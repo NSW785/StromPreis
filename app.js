@@ -77,7 +77,13 @@
   </div>
 
   <div class="card" id="dayCard">
-    <h2 id="dayTitle">Tagesverlauf</h2>
+    <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+      <h2 id="dayTitle">Tagesverlauf</h2>
+      <div class="seg" role="group" aria-label="Tag wechseln">
+        <button id="dayPrev" title="Vorheriger Tag (Pfeiltaste links)">◀ Vortag</button>
+        <button id="dayNext" title="Nächster Tag (Pfeiltaste rechts)">Folgetag ▶</button>
+      </div>
+    </div>
     <div class="meta" id="dayMeta"></div>
     <div class="chart" id="chartDay"></div>
   </div>
@@ -496,10 +502,24 @@ ${HIST ? HIST_HTML : MAIN_HTML}
     $("dayTitle").textContent = sel ? `Tagesverlauf ${dayName(sel.d) === "Heute" || dayName(sel.d) === "Morgen" ? dayName(sel.d).toLowerCase() + ", " : ""}${new Intl.DateTimeFormat("de-DE", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(dateMs(sel.d)))}` : "Tagesverlauf";
     $("dayMeta").textContent = sel ? `${sel.n} Werte · Ø ${fmt(sel.avg)} · Min ${fmt(sel.min.p)} (${hm(sel.min.t)}) · Max ${fmt(sel.max.p)} (${hm(sel.max.t)}) ${unitLabel()}${sel.gv != null ? ` · Ø ${sel.avg - sel.gv > 0 ? "+" : ""}${fmt(sel.avg - sel.gv)} ggü. Grundversorgung` : ""}` : "";
     drawChart($("chartDay"), sel ? sel.pts : [], today, dayName);
+    const si = days.findIndex(x => x.d === state.sel);
+    $("dayPrev").disabled = si <= 0; $("dayNext").disabled = si < 0 || si >= days.length - 1;
     renderDays(days, dayName);
     statusLine();
   }
   function selectDay(d) { state.sel = d; renderHist(); }
+  function stepDay(n) {
+    const days = [...new Set(state.points.map(x => x.d))].sort(), i = days.indexOf(state.sel) + n;
+    if (i >= 0 && i < days.length) selectDay(days[i]);
+  }
+  if (HIST) {
+    $("dayPrev").addEventListener("click", () => stepDay(-1));
+    $("dayNext").addEventListener("click", () => stepDay(1));
+    document.addEventListener("keydown", e => {
+      if (e.target.closest("input, textarea, select") || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === "ArrowLeft") stepDay(-1); else if (e.key === "ArrowRight") stepDay(1);
+    });
+  }
 
   function drawHistChart(el, days, today, dayName) {
     el.replaceChildren();
