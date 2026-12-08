@@ -58,40 +58,37 @@
   try { const p = localStorage.getItem("dapNetzProfil"); if (PROFILE_KEYS.length > 1 && PROFILE_KEYS.includes(p)) profileKey = p; } catch (e) {}
   const profile = () => NETZ_PROFILES[profileKey];
 
-  document.getElementById("app").innerHTML = `
-  <header>
-    <div>
-      <h1>Day-Ahead-Strompreise</h1>
-      <div class="sub" id="subtitle">Heute und morgen · EPEX Spot Day-Ahead-Auktion</div>
-      <nav class="pages" aria-label="Seiten">
-        <a href="index.html">Stadtwerke Neustadt</a>
-        <a href="n-ergie.html">N-ERGIE Netz</a>
-        <a href="vergleich.html">Umschalter</a>
-      </nav>
-    </div>
-    <div class="controls">
-      <div class="seg" id="profSeg" role="group" aria-label="Netzbetreiber" hidden>
-        ${PROFILE_KEYS.map(k => `<button data-prof="${k}">${NETZ_PROFILES[k].short}</button>`).join("")}
-      </div>
-      <div class="seg" id="modeSeg" role="group" aria-label="Preisart">
-        <button data-mode="spot">Börse</button>
-        <button data-mode="end" class="on">Endpreis 91413</button>
-      </div>
-      <div class="seg" id="netzSegTop" role="group" aria-label="Netzentgelt-Modell" title="Netzentgelt: Standard oder § 14a Modul 3 (zeitvariabel)">
-        <button data-netz="std" class="on">Standard</button>
-        <button data-netz="m3">§ 14a Modul 3</button>
-      </div>
-      <div class="seg" id="unitSeg" role="group" aria-label="Einheit">
-        <button data-unit="ct" class="on">ct/kWh</button>
-        <button data-unit="mwh">€/MWh</button>
-      </div>
-      <button id="refresh" title="Jetzt neu laden">↻ Aktualisieren</button>
-    </div>
-  </header>
+  // <body data-view="historie">: Seite mit den letzten 30 Tagen statt heute/morgen
+  const HIST = document.body.dataset.view === "historie", HIST_DAYS = 30;
+  const HIST_HTML = `
+  <section class="kpis" id="kpis"></section>
 
-  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Lade Daten …</span></div>
-  <div class="alert" id="wfAlert" role="alert" hidden></div>
+  <div class="card" id="histCard">
+    <h2>Tagespreise der letzten ${HIST_DAYS} Tage</h2>
+    <div class="meta" id="histMeta"></div>
+    <div class="chart" id="chartHist"></div>
+    <div class="legend">
+      <span><i class="sw" style="background:color-mix(in srgb, var(--accent) 22%, transparent)"></i>Spanne Minimum bis Maximum</span>
+      <span><i class="sw" style="background:var(--accent);height:3px"></i>Tagesdurchschnitt</span>
+      <span id="gvLegend" hidden><i class="sw gvsw"></i><span id="gvLegendText"></span></span>
+      <button id="gvToggle" class="gvbtn" aria-pressed="true">Grundversorgung einblenden</button>
+    </div>
+    <div class="gvnote" id="gvNote" hidden></div>
+  </div>
 
+  <div class="card" id="dayCard">
+    <h2 id="dayTitle">Tagesverlauf</h2>
+    <div class="meta" id="dayMeta"></div>
+    <div class="chart" id="chartDay"></div>
+  </div>
+
+  <div class="card" id="daysCard">
+    <h2>Alle Tage</h2>
+    <div class="meta">Klick auf eine Zeile zeigt den Tagesverlauf oben</div>
+    <div id="daysTable" style="max-height:520px;overflow:auto"></div>
+  </div>
+`;
+  const MAIN_HTML = `
   <section class="kpis" id="kpis"></section>
 
   <div class="card" id="combined">
@@ -126,6 +123,43 @@
       <div id="hourTable" style="max-height:420px;overflow:auto"></div>
     </div>
   </div>
+`;
+  document.getElementById("app").innerHTML = `
+  <header>
+    <div>
+      <h1>Day-Ahead-Strompreise</h1>
+      <div class="sub" id="subtitle">Heute und morgen · EPEX Spot Day-Ahead-Auktion</div>
+      <nav class="pages" aria-label="Seiten">
+        <a href="index.html">Stadtwerke Neustadt</a>
+        <a href="n-ergie.html">N-ERGIE Netz</a>
+        <a href="vergleich.html">Umschalter</a>
+        <a href="historie.html">Historie 30 Tage</a>
+      </nav>
+    </div>
+    <div class="controls">
+      <div class="seg" id="profSeg" role="group" aria-label="Netzbetreiber" hidden>
+        ${PROFILE_KEYS.map(k => `<button data-prof="${k}">${NETZ_PROFILES[k].short}</button>`).join("")}
+      </div>
+      <div class="seg" id="modeSeg" role="group" aria-label="Preisart">
+        <button data-mode="spot">Börse</button>
+        <button data-mode="end" class="on">Endpreis 91413</button>
+      </div>
+      <div class="seg" id="netzSegTop" role="group" aria-label="Netzentgelt-Modell" title="Netzentgelt: Standard oder § 14a Modul 3 (zeitvariabel)">
+        <button data-netz="std" class="on">Standard</button>
+        <button data-netz="m3">§ 14a Modul 3</button>
+      </div>
+      <div class="seg" id="unitSeg" role="group" aria-label="Einheit">
+        <button data-unit="ct" class="on">ct/kWh</button>
+        <button data-unit="mwh">€/MWh</button>
+      </div>
+      <button id="refresh" title="Jetzt neu laden">↻ Aktualisieren</button>
+    </div>
+  </header>
+
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Lade Daten …</span></div>
+  <div class="alert" id="wfAlert" role="alert" hidden></div>
+
+${HIST ? HIST_HTML : MAIN_HTML}
 
   <div class="card" id="partsCard">
     <h2>Preisbestandteile Endpreis (PLZ 91413, Haushalt)</h2>
@@ -147,7 +181,7 @@
     Gebotszone Deutschland/Luxemburg (DE-LU). Datenquelle: <a href="https://www.smard.de" target="_blank" rel="noopener">Bundesnetzagentur | SMARD.de</a>, Lizenz CC BY 4.0;
     Ausweichquelle: <a href="https://www.energy-charts.info" target="_blank" rel="noopener">Energy-Charts (Fraunhofer ISE)</a>, Lizenz CC BY 4.0.
     Im Modus „Börse“ reine Börsenpreise, im Modus „Endpreis“ inkl. Netzentgelt, Abgaben, Umlagen, Stromsteuer und MwSt (ohne Grundpreis und ohne Aufschlag des Stromlieferanten, sofern nicht eingetragen). Zeiten in Europe/Berlin.
-    Die Seite holt alle 15 Minuten neue Daten. Solange die Preise für morgen fehlen (Auktionsergebnis ca. 12:45–13:00 Uhr), fragt sie alle 5 Minuten nach.
+    ${HIST ? `Die Historie zeigt die letzten ${HIST_DAYS} Tage bis heute (morgen, sobald veröffentlicht) und wird stündlich neu geladen. Endpreise werden für jeden Tag mit den Netzentgelten, Abgaben und dem Grundversorgungspreis des jeweiligen Jahres berechnet; selbst eingetragene Werte gelten für den ganzen Zeitraum. Tagesdurchschnitt = einfacher Mittelwert aller Viertelstunden (nicht verbrauchsgewichtet).` : "Die Seite holt alle 15 Minuten neue Daten. Solange die Preise für morgen fehlen (Auktionsergebnis ca. 12:45–13:00 Uhr), fragt sie alle 5 Minuten nach."}
     <span id="netzSrc"></span>
   </footer>`;
   {
@@ -155,7 +189,7 @@
     for (const a of document.querySelectorAll("nav.pages a")) if (a.getAttribute("href") === here) a.setAttribute("aria-current", "page");
   }
 
-  const state = { unit: "ct", mode: "end", netz: "std", gv: true, day: 0, raw: [], points: [], source: "", fetchedAt: null, error: null, step: 900 };
+  const state = { unit: "ct", mode: "end", netz: "std", gv: true, day: 0, sel: null, raw: [], points: [], source: "", fetchedAt: null, error: null, step: 900 };
   // Abgaben, Steuern und Umlagen pro Jahr, netto ct/kWh (Haushalt, < 1 GWh/a). u = unsicher (Begründung)
   const PART_LABELS = [
     { k: "ka", label: "Konzessionsabgabe (Tarifkunde, Gemeinde bis 25.000 Einw.)" },
@@ -278,6 +312,7 @@
 
   async function load() {
     setStatus("Lade Daten …", "warn", false);
+    if (HIST) return loadHist();
     const today = todayStr(), tomorrow = addDays(today, 1);
     const d0 = addDays(today, -1), d3 = addDays(today, 3); // großzügig, dann nach Berliner Datum filtern
     const ms0 = Date.parse(d0 + "T00:00:00Z"), ms3 = Date.parse(d3 + "T00:00:00Z");
@@ -309,18 +344,36 @@
     }
     if (!res) { state.error = errs.join(" · "); setStatus("Laden fehlgeschlagen: " + state.error, "err", false); render(); scheduleNext(); return; }
 
-    res.pts.sort((a, b) => a.t - b.t);
+    setRaw(res.pts, d => d === today || d === tomorrow);
+    state.dataAt = res.dataAt || null; state.source = res.source; state.stale = res.stale || null; state.fetchedAt = Date.now(); state.error = null;
+    render(); scheduleNext();
+  }
+
+  function setRaw(pts, keepDay) {
+    pts.sort((a, b) => a.t - b.t);
     // Auflösung bestimmen (15 min oder 60 min)
-    const diffs = []; for (let i = 1; i < res.pts.length; i++) diffs.push(res.pts[i].t - res.pts[i - 1].t);
+    const diffs = []; for (let i = 1; i < pts.length; i++) diffs.push(pts[i].t - pts[i - 1].t);
     diffs.sort((a, b) => a - b);
     const step = diffs.length ? diffs[Math.floor(diffs.length / 2)] : 3600000;
     state.step = step;
-    state.raw = res.pts
+    state.raw = pts
       .map(x => ({ t: x.t, e: x.t + step, p: x.p, d: berlin(x.t).date }))
-      .filter(x => x.d === today || x.d === tomorrow)
+      .filter(x => keepDay(x.d))
       .map(x => ({ ...x, spot: x.p }));
     applyMode();
-    state.dataAt = res.dataAt || null; state.source = res.source; state.stale = res.stale || null; state.fetchedAt = Date.now(); state.error = null;
+  }
+  // Historie: direkt bei SMARD (Wochendateien), Rückfall Energy-Charts; prices.json enthält nur drei Tage
+  async function loadHist() {
+    const today = todayStr(), first = addDays(today, 1 - HIST_DAYS), tomorrow = addDays(today, 1);
+    const d0 = addDays(first, -1), d3 = addDays(today, 3);
+    const ms0 = Date.parse(d0 + "T00:00:00Z"), ms3 = Date.parse(d3 + "T00:00:00Z");
+    let res = null; const errs = [];
+    for (const get of [() => fetchSmard(ms0, ms3), () => fetchEnergyCharts(d0, d3)]) {
+      try { res = await get(); break; } catch (e) { errs.push(e.message); }
+    }
+    if (!res) { state.error = errs.join(" · "); setStatus("Laden fehlgeschlagen: " + state.error, "err", false); render(); scheduleNext(); return; }
+    setRaw(res.pts, d => d >= first && d <= tomorrow);
+    state.dataAt = null; state.source = res.source; state.stale = null; state.fetchedAt = Date.now(); state.error = null;
     render(); scheduleNext();
   }
 
@@ -330,7 +383,7 @@
     const hasTomorrow = state.points.some(x => x.d === addDays(todayStr(), 1));
     const b = berlin(Date.now());
     const waitingForTomorrow = !hasTomorrow && (b.h > 12 || (b.h === 12 && b.m >= 30));
-    const ms = state.error ? 2 * 60e3 : waitingForTomorrow ? 5 * 60e3 : 15 * 60e3;
+    const ms = state.error ? 2 * 60e3 : waitingForTomorrow ? (HIST ? 15 : 5) * 60e3 : (HIST ? 60 : 15) * 60e3;
     timer = setTimeout(load, ms);
     state.nextAt = Date.now() + ms;
   }
@@ -378,6 +431,7 @@
   }
 
   function render() {
+    if (HIST) return renderHist();
     const today = todayStr(), tomorrow = addDays(today, 1);
     const pT = state.points.filter(x => x.d === today), pM = state.points.filter(x => x.d === tomorrow);
     const now = Date.now();
@@ -400,6 +454,142 @@
     renderCheap(now);
     renderHours(state.day === 0 ? pT : pM, state.day === 0 ? "heute" : "morgen");
     statusLine();
+  }
+
+  // ---------- Historie (historie.html) ----------
+  const shortDay = new Intl.DateTimeFormat("de-DE", { timeZone: "UTC", weekday: "short", day: "2-digit", month: "2-digit" });
+  const dateMs = (d) => Date.parse(d + "T12:00:00Z");
+  function histDays() {
+    const by = new Map();
+    for (const x of state.points) { if (!by.has(x.d)) by.set(x.d, []); by.get(x.d).push(x); }
+    return [...by.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1).map(([d, pts]) => {
+      const s = stats(pts);
+      return { d, pts, ...s, spot: pts.reduce((a, x) => a + x.spot, 0) / pts.length, gv: gvShown() ? gvOf(pts[0].t) : null };
+    });
+  }
+  function renderHist() {
+    const today = todayStr(), tomorrow = addDays(today, 1), first = addDays(today, 1 - HIST_DAYS);
+    const dayName = (d) => d === today ? "Heute" : d === tomorrow ? "Morgen" : shortDay.format(new Date(dateMs(d)));
+    const fmtDate = (d) => new Intl.DateTimeFormat("de-DE", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(dateMs(d)));
+    $("subtitle").textContent = `${fmtDate(first)} bis ${fmtDate(today)} · Gebotszone Deutschland/Luxemburg · ${state.mode === "end" ? `Endpreis brutto PLZ 91413, Netzentgelt ${profile().short}${state.netz === "m3" ? " § 14a Modul 3" : " (ohne Messstellenbetrieb)"}` : "reiner Börsenpreis netto"}`;
+    const days = histDays(), past = days.filter(x => x.d <= today);
+    if (!state.sel || !days.some(x => x.d === state.sel)) state.sel = days.some(x => x.d === today) ? today : (days[days.length - 1] || {}).d || null;
+
+    const k = $("kpis"); k.replaceChildren();
+    if (past.length) {
+      const all = past.flatMap(x => x.pts), avg = all.reduce((a, x) => a + x.p, 0) / all.length;
+      const lo = past.reduce((a, x) => x.avg < a.avg ? x : a), hi = past.reduce((a, x) => x.avg > a.avg ? x : a);
+      const minQ = all.reduce((a, x) => x.p < a.p ? x : a);
+      let note = `${past.length} Tage`;
+      if (state.mode === "end") note += ` · Börse Ø ${fmt(all.reduce((a, x) => a + x.spot, 0) / all.length)}`;
+      if (gvShown()) { const under = past.filter(x => x.avg < x.gv).length; note += ` · ${under} von ${past.length} Tagen unter Grundversorgung`; }
+      k.append(kpi(`Ø letzte ${past.length} Tage`, fmt(avg), note, true));
+      k.append(kpi("Günstigster Tag (Ø)", fmt(lo.avg), `${dayName(lo.d)} · Min ${fmt(lo.min.p)} um ${hm(lo.min.t)}`));
+      k.append(kpi("Teuerster Tag (Ø)", fmt(hi.avg), `${dayName(hi.d)} · Max ${fmt(hi.max.p)} um ${hm(hi.max.t)}`));
+      k.append(kpi("Tiefster Einzelwert", fmt(minQ.p), `${dayName(minQ.d)} ${hm(minQ.t)}–${hm(minQ.e)} Uhr`));
+    } else k.append(kpi("Ø letzte 30 Tage", "–", state.error ? "Laden fehlgeschlagen" : "Lade Daten …", true));
+
+    $("histMeta").textContent = days.length ? `${state.points.length} Werte · ${unitLabel()} · ${days.length} Tage${days.some(x => x.d === tomorrow) ? " inkl. morgen" : ""} · Tag antippen für den Tagesverlauf` : "";
+    if (days.length) renderGv(days[0].d, days[days.length - 1].d); else renderGv(first, today);
+    drawHistChart($("chartHist"), days, today, dayName);
+    const sel = days.find(x => x.d === state.sel);
+    $("dayTitle").textContent = sel ? `Tagesverlauf ${dayName(sel.d) === "Heute" || dayName(sel.d) === "Morgen" ? dayName(sel.d).toLowerCase() + ", " : ""}${new Intl.DateTimeFormat("de-DE", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(dateMs(sel.d)))}` : "Tagesverlauf";
+    $("dayMeta").textContent = sel ? `${sel.n} Werte · Ø ${fmt(sel.avg)} · Min ${fmt(sel.min.p)} (${hm(sel.min.t)}) · Max ${fmt(sel.max.p)} (${hm(sel.max.t)}) ${unitLabel()}${sel.gv != null ? ` · Ø ${sel.avg - sel.gv > 0 ? "+" : ""}${fmt(sel.avg - sel.gv)} ggü. Grundversorgung` : ""}` : "";
+    drawChart($("chartDay"), sel ? sel.pts : [], today, dayName);
+    renderDays(days, dayName);
+    statusLine();
+  }
+  function selectDay(d) { state.sel = d; renderHist(); }
+
+  function drawHistChart(el, days, today, dayName) {
+    el.replaceChildren();
+    if (!days.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = state.error ? "Keine Daten – " + state.error : "Lade Daten …"; el.append(e); return; }
+    const W = Math.max(320, el.clientWidth), H = W < 520 ? 240 : 320;
+    const m = { t: 10, r: 8, b: 26, l: 44 }, iw = W - m.l - m.r, ih = H - m.t - m.b;
+    const n = days.length, sw = iw / n, X = (i) => m.l + (i + 0.5) * sw;
+    const vals = days.flatMap(x => [conv(x.min.p), conv(x.max.p), ...(x.gv != null ? [conv(x.gv)] : [])]);
+    let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+    const pad = (hi - lo) * 0.06 || 1; hi += pad; if (lo < 0) lo -= pad;
+    const Y = (v) => m.t + (hi - v) / (hi - lo) * ih;
+    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("height", H);
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `Tagesdurchschnitt, Minimum und Maximum der letzten ${n} Tage`);
+    const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const a in attrs) e.setAttribute(a, attrs[a]); (parent || svg).appendChild(e); return e; };
+    // Wochenenden leicht hinterlegen, ausgewählten Tag markieren
+    days.forEach((x, i) => {
+      const wd = new Date(dateMs(x.d)).getUTCDay();
+      if (wd === 0 || wd === 6) mk("rect", { x: m.l + i * sw, y: m.t, width: sw, height: ih, fill: "var(--line)", opacity: 0.45 });
+      if (x.d === state.sel) mk("rect", { x: m.l + i * sw, y: m.t, width: sw, height: ih, fill: "var(--accent)", opacity: 0.1 });
+    });
+    const g = mk("g", { class: "grid axis" });
+    for (const v of niceTicks(lo, hi, 5)) {
+      mk("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, g);
+      const tx = mk("text", { x: m.l - 6, y: Y(v) + 4, "text-anchor": "end" }, g); tx.textContent = nf().format(v).replace(/,00$/, "");
+    }
+    if (lo < 0) mk("line", { x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0), class: "zero" });
+    // Spanne Min–Max
+    const bw = Math.max(3, Math.min(18, sw * 0.55));
+    for (let i = 0; i < n; i++) {
+      const a = Y(conv(days[i].max.p)), b = Y(conv(days[i].min.p));
+      mk("rect", { x: X(i) - bw / 2, y: a, width: bw, height: Math.max(1, b - a), rx: Math.min(3, bw / 3), fill: "var(--accent)", opacity: days[i].d > today ? 0.12 : 0.22 });
+    }
+    // Grundversorgung als Stufenlinie
+    if (days[0].gv != null) {
+      const g2 = mk("g", { class: "gvline" });
+      let d = "";
+      days.forEach((x, i) => { const y = Y(conv(x.gv)); d += `${i ? "L" : "M"}${m.l + i * sw},${y}L${m.l + (i + 1) * sw},${y}`; });
+      mk("path", { d, fill: "none", stroke: "var(--gv)", "stroke-width": 2, "stroke-dasharray": "6 4" }, g2);
+      const lt = mk("text", { x: m.l + 4, y: Y(conv(days[0].gv)) - 4 }, g2); lt.textContent = `Grundversorgung ${nf().format(conv(days[0].gv))}`;
+    }
+    // Tagesdurchschnitt
+    mk("path", { d: days.map((x, i) => `${i ? "L" : "M"}${X(i)},${Y(conv(x.avg))}`).join(""), fill: "none", stroke: "var(--accent)", "stroke-width": 2, "stroke-linejoin": "round" });
+    days.forEach((x, i) => mk("circle", { cx: X(i), cy: Y(conv(x.avg)), r: x.d === state.sel ? 4.5 : 2.8, fill: x.d > today ? "var(--card)" : "var(--accent)", stroke: "var(--accent)", "stroke-width": 1.5 }));
+    // x-Achse: Datum, je nach Breite jeder 2./3./7. Tag, Montage bevorzugt
+    const ax = mk("g", { class: "axis" }), every = sw >= 34 ? 1 : sw >= 22 ? 2 : sw >= 12 ? 3 : 7;
+    days.forEach((x, i) => {
+      const wd = new Date(dateMs(x.d)).getUTCDay();
+      if (every === 7 ? wd !== 1 : (n - 1 - i) % every) return;
+      const tx = mk("text", { x: X(i), y: H - 8, "text-anchor": "middle" }, ax);
+      tx.textContent = x.d === today ? "heute" : `${+x.d.slice(8)}.${+x.d.slice(5, 7)}.`;
+    });
+    el.appendChild(svg);
+    const tip = document.createElement("div"); tip.className = "tip"; el.appendChild(tip);
+    const idxAt = (clientX) => { const r = svg.getBoundingClientRect(); const i = Math.floor(((clientX - r.left) * (W / r.width) - m.l) / sw); return i >= 0 && i < n ? i : -1; };
+    function move(clientX) {
+      const i = idxAt(clientX); if (i < 0) { tip.style.opacity = 0; return; }
+      const x = days[i], r = svg.getBoundingClientRect();
+      tip.textContent = `${dayName(x.d)}: Ø ${fmt(x.avg)} · Min ${fmt(x.min.p)} · Max ${fmt(x.max.p)} ${unitLabel()}${x.gv != null ? ` · Ø ${x.avg - x.gv > 0 ? "+" : ""}${fmt(x.avg - x.gv)} ggü. GV` : ""}`;
+      tip.style.left = Math.min(r.width - 150, Math.max(150, X(i) * (r.width / W))) + "px";
+      tip.style.top = (Y(conv(x.max.p)) * (r.height / H)) + "px"; tip.style.opacity = 1;
+    }
+    svg.style.cursor = "pointer";
+    svg.addEventListener("pointermove", e => move(e.clientX));
+    svg.addEventListener("pointerleave", () => { tip.style.opacity = 0; });
+    svg.addEventListener("click", e => { const i = idxAt(e.clientX); if (i >= 0) selectDay(days[i].d); });
+  }
+
+  function renderDays(days, dayName) {
+    const box = $("daysTable"), keep = box.scrollTop; box.replaceChildren();
+    if (!days.length) return;
+    const gv = days[0].gv != null, end = state.mode === "end";
+    const t = document.createElement("table");
+    t.innerHTML = `<thead><tr><th>Tag</th><th class="r">Ø</th><th class="r">Min</th><th class="r">Max</th>${end ? '<th class="r">Ø Börse</th>' : ""}${gv ? '<th class="r">Ø ggü. GV</th>' : ""}</tr></thead>`;
+    const tb = document.createElement("tbody");
+    const sorted = days.map(x => x.avg).sort((a, b) => a - b);
+    const q1 = sorted[Math.floor(sorted.length / 3)], q2 = sorted[Math.floor(sorted.length * 2 / 3)];
+    for (const x of [...days].reverse()) {
+      const tr = document.createElement("tr"); tr.style.cursor = "pointer";
+      if (x.d === state.sel) { tr.style.fontWeight = "650"; tr.style.background = "color-mix(in srgb, var(--accent) 12%, transparent)"; }
+      const td = (txt, r) => { const c = document.createElement("td"); if (r) c.className = "r"; c.textContent = txt; tr.append(c); return c; };
+      const c1 = td(""); const sw = document.createElement("i"); sw.className = "sw"; sw.style.background = colorFor(x.avg, q1, q2); sw.style.marginRight = "8px";
+      c1.append(sw, document.createTextNode(dayName(x.d) === "Heute" || dayName(x.d) === "Morgen" ? `${dayName(x.d)} (${shortDay.format(new Date(dateMs(x.d)))})` : dayName(x.d)));
+      td(fmt(x.avg), 1); td(`${fmt(x.min.p)} (${hm(x.min.t)})`, 1); td(`${fmt(x.max.p)} (${hm(x.max.t)})`, 1);
+      if (end) td(fmt(x.spot), 1);
+      if (gv) { const d = x.avg - x.gv, c = td((d > 0 ? "+" : "") + fmt(d), 1); c.style.color = d < 0 ? "var(--low)" : "var(--high)"; }
+      tr.addEventListener("click", () => { selectDay(x.d); $("dayCard").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
+      tb.append(tr);
+    }
+    t.append(tb); box.append(t); box.scrollTop = keep;
   }
 
   function renderGv(today, tomorrow) {
@@ -433,7 +623,8 @@
     return p <= q1 ? "var(--low)" : p <= q2 ? "var(--mid)" : "var(--high)";
   }
 
-  function drawChart(el, pts, today) {
+  function drawChart(el, pts, today, dayName) {
+    dayName = dayName || (d => d === today ? "Heute" : "Morgen");
     el.replaceChildren();
     if (!pts.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = state.error ? "Keine Daten – " + state.error : "Keine Daten"; el.append(e); return; }
     const W = Math.max(320, el.clientWidth), H = W < 520 ? 220 : 300;
@@ -458,7 +649,7 @@
     const NS = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("height", H);
-    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Day-Ahead-Preise heute und morgen");
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Day-Ahead-Preise " + [...new Set(pts.map(x => x.d))].map(dayName).join(" und "));
     const mk = (tag, attrs, parent) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); (parent || svg).appendChild(n); return n; };
 
     // y-Gitter
@@ -486,7 +677,7 @@
       if (b.m !== 0) continue;
       if (b.h === 0 && t > xs && t < xe) {
         mk("line", { x1: X(t), x2: X(t), y1: m.t, y2: m.t + ih, stroke: "var(--muted)", "stroke-width": 1 }, ax);
-        const lab = mk("text", { x: X(t) + 4, y: m.t + 11 }, ax); lab.textContent = "morgen →";
+        const lab = mk("text", { x: X(t) + 4, y: m.t + 11 }, ax); lab.textContent = dayName(b.date).toLowerCase() + " →";
       }
       if (b.h % every === 0 && t < xe) { const tx = mk("text", { x: X(t), y: H - 8, "text-anchor": "middle" }, ax); tx.textContent = String(b.h).padStart(2, "0") + ":00"; }
     }
@@ -514,7 +705,7 @@
       hl.setAttribute("x", X(p.t)); hl.setAttribute("opacity", 0.08);
       let gvTxt = "";
       if (gvShown()) { const d = p.p - gvOf(p.t); gvTxt = ` · ${d > 0 ? "+" : ""}${fmt(d)} ggü. Grundversorgung`; }
-      tip.textContent = `${p.d === today ? "Heute" : "Morgen"} ${hm(p.t)}–${hm(p.e)}: ${fmt(p.p)} ${unitLabel()}${gvTxt}`;
+      tip.textContent = `${dayName(p.d)} ${hm(p.t)}–${hm(p.e)}: ${fmt(p.p)} ${unitLabel()}${gvTxt}`;
       const px = (X(p.t) + bw / 2) * (r.width / W);
       tip.style.left = Math.min(r.width - 90, Math.max(90, px)) + "px";
       tip.style.top = (Y(Math.max(0, conv(p.p))) * (r.height / H)) + "px"; tip.style.opacity = 1;
@@ -653,7 +844,7 @@
       P.srcLinks.forEach((l, i) => { const a = document.createElement("a"); a.href = l.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = l.label; if (i) src.append(document.createTextNode(", ")); src.append(a); });
       src.append(document.createTextNode("."));
     }
-    document.title = PROFILE_KEYS.length > 1 ? "Day-Ahead-Strompreise – Netzentgelte im Vergleich" : `Day-Ahead-Strompreise – ${P.short}`;
+    document.title = HIST ? "Day-Ahead-Strompreise – Historie der letzten 30 Tage" : PROFILE_KEYS.length > 1 ? "Day-Ahead-Strompreise – Netzentgelte im Vergleich" : `Day-Ahead-Strompreise – ${P.short}`;
   }
   renderProfileTexts();
   if (PROFILE_KEYS.length > 1) {
@@ -690,7 +881,7 @@
     b.classList.toggle("on", b.dataset.unit === state.unit);
     b.addEventListener("click", () => { state.unit = b.dataset.unit; savePrefs(); for (const x of $("unitSeg").children) x.classList.toggle("on", x === b); render(); });
   }
-  for (const b of $("daySeg").querySelectorAll("button")) b.addEventListener("click", () => { state.day = +b.dataset.day; scrollPending = true; for (const x of $("daySeg").children) x.classList.toggle("on", x === b); render(); });
+  if (!HIST) for (const b of $("daySeg").querySelectorAll("button")) b.addEventListener("click", () => { state.day = +b.dataset.day; scrollPending = true; for (const x of $("daySeg").children) x.classList.toggle("on", x === b); render(); });
   // ---------- Überwachung des Aktualisierungs-Workflows ----------
   const REPO = "NSW785/StromPreis", WF_FAILS = 3, WF_MAX_AGE_H = 36; // Workflow läuft planmäßig nur einmal am Tag (Fenster 11–16 UTC), GitHub startet ihn oft Stunden später oder lässt einen Tag aus
   async function checkWorkflow() {
@@ -718,7 +909,7 @@
   // Jede Minute: Jetzt-Marker & aktuellen Preis weiterschieben; bei Datumswechsel neu laden
   setInterval(() => {
     if (todayStr() !== lastDay) { lastDay = todayStr(); renderParts(); load(); return; }
-    if (state.points.length) render(); else statusLine();
+    if (state.points.length && !HIST) render(); else statusLine();
   }, 30e3);
   setInterval(statusLine, 1000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && state.fetchedAt && Date.now() - state.fetchedAt > 15 * 60e3) load(); });
