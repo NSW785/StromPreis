@@ -77,6 +77,10 @@
         <button data-mode="spot">Börse</button>
         <button data-mode="end" class="on">Endpreis 91413</button>
       </div>
+      <div class="seg" id="netzSegTop" role="group" aria-label="Netzentgelt-Modell" title="Netzentgelt: Standard oder § 14a Modul 3 (zeitvariabel)">
+        <button data-netz="std" class="on">Standard</button>
+        <button data-netz="m3">§ 14a Modul 3</button>
+      </div>
       <div class="seg" id="unitSeg" role="group" aria-label="Einheit">
         <button data-unit="ct" class="on">ct/kWh</button>
         <button data-unit="mwh">€/MWh</button>
@@ -667,12 +671,20 @@
   $("partsReset").addEventListener("click",() => { ovr = {}; lieferant = LIEFERANT_DEFAULT; vat = VAT_DEFAULT; savePrefs(); renderParts(); applyMode(); render(); });
   for (const b of $("modeSeg").querySelectorAll("button")) {
     b.classList.toggle("on", b.dataset.mode === state.mode);
-    b.addEventListener("click", () => { state.mode = b.dataset.mode; savePrefs(); for (const x of $("modeSeg").children) x.classList.toggle("on", x === b); applyMode(); render(); });
+    b.addEventListener("click", () => { state.mode = b.dataset.mode; savePrefs(); for (const x of $("modeSeg").children) x.classList.toggle("on", x === b); syncNetzSegs(); applyMode(); render(); });
   }
-  for (const b of $("netzSeg").querySelectorAll("button")) {
-    b.classList.toggle("on", b.dataset.netz === state.netz);
-    b.addEventListener("click", () => { state.netz = b.dataset.netz; savePrefs(); for (const x of $("netzSeg").children) x.classList.toggle("on", x === b); renderParts(); applyMode(); render(); });
+  // Netzentgelt-Modell: Umschalter oben im Kopf und unten bei den Preisbestandteilen, beide synchron
+  const NETZ_SEGS = ["netzSegTop", "netzSeg"];
+  function syncNetzSegs() {
+    for (const id of NETZ_SEGS) for (const x of $(id).children) x.classList.toggle("on", x.dataset.netz === state.netz);
+    const top = $("netzSegTop"), off = state.mode !== "end";
+    top.classList.toggle("off", off);
+    for (const x of top.children) { x.disabled = off; x.title = off ? "Nur im Modus „Endpreis“ relevant" : ""; }
   }
+  for (const id of NETZ_SEGS) for (const b of $(id).querySelectorAll("button")) {
+    b.addEventListener("click", () => { if (state.netz === b.dataset.netz) return; state.netz = b.dataset.netz; savePrefs(); syncNetzSegs(); renderParts(); applyMode(); render(); });
+  }
+  syncNetzSegs();
   renderParts();
   for (const b of $("unitSeg").querySelectorAll("button")) {
     b.classList.toggle("on", b.dataset.unit === state.unit);
